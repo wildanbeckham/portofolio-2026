@@ -17,7 +17,7 @@ const portraits = [
   { name: "Altar Wildan", description: "Cerita di balik pembuat dunia ini.", kind: "altar" },
   { name: "Gerbang Keahlian", description: "Teknologi yang menjadi bekal setiap proyek.", kind: "portal" },
   { name: "Gerbang Proyek", description: "Jelajahi karya yang sudah dibangun.", kind: "portal" },
-  { name: "Pemandu Proyek", description: "Ada ide? Mari cari cara mewujudkannya.", kind: "npc" },
+  { name: "Penjaga Rawa", description: "Punya ide proyek? Ia tahu jalannya.", kind: "npc" },
 ];
 
 function InteractionPortrait({ index, world, ready }: { index: number; world: RefObject<GameWorld | null>; ready: boolean }) {
@@ -147,9 +147,9 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
       </div>}
       {paused && active === null && <div className="game-pause-label">Game dijeda</div>}
 
-      <aside className="world-objective"><Compass size={20} /><div><strong>Temui penghuni dunia Wildan.</strong><p>Patung di tengah menyimpan cerita. NPC Kontak siap membantumu memulai proyek.</p></div></aside>
+      <aside className="world-objective"><Compass size={20} /><div><strong>Jelajahi hutan rawa Wildan.</strong><p>Ikuti cahaya lentera. Altar menyimpan cerita, dan Penjaga Rawa menunggu di ujung jalan.</p></div></aside>
       <div className="world-bottom">
-        <p ref={hint} className="game-hint" role="status">Dekati patung, temui NPC kontak, atau jelajahi gerbang.</p>
+        <p ref={hint} className="game-hint" role="status">Ikuti jalan setapak dan lentera untuk menemukan gerbang.</p>
         <div className="game-control-bar">
           <div className="game-dpad" aria-label="Kontrol gerakan">
             {directions.map(({ key, label, icon: Icon }) => <button type="button" key={key} aria-label={label} disabled={status !== "ready" || paused}
@@ -180,7 +180,7 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
           else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
         }}
         onClick={(event) => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.current?.close(); } }}>
-        <div className="portal-modal-header"><div><span className="mono-label">{active === 0 ? "Altar Wildan" : active === 3 ? "NPC pemandu proyek" : "Portal portfolio"}</span><h2 id="portal-title">{active === null ? "Portfolio" : navLinks[active].label}</h2></div><button type="button" className="icon-button" aria-label="Tutup modal dan kembali bermain" onClick={() => dialog.current?.close()} autoFocus><X size={22} /></button></div>
+        <div className="portal-modal-header"><div><span className="mono-label">{active === 0 ? "Altar Wildan" : active === 3 ? "Penjaga rawa" : "Portal portfolio"}</span><h2 id="portal-title">{active === null ? "Portfolio" : navLinks[active].label}</h2></div><button type="button" className="icon-button" aria-label="Tutup modal dan kembali bermain" onClick={() => dialog.current?.close()} autoFocus><X size={22} /></button></div>
         <div className="portal-modal-body">
           <div className="portal-modal-content" key={`content-${active}`}>{active !== null && children[active]}</div>
           {active !== null && <InteractionPortrait key={active} index={active} world={game} ready={status === "ready"} />}

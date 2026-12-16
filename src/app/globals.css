@@ -293,7 +293,13 @@ a { text-decoration: none; }
 }
 
 /* Full-screen game shell. Only the native portal dialog scrolls. */
-.game-fullscreen { position: fixed; inset: 0; min-height: 100dvh; overflow: hidden; background: radial-gradient(ellipse at 50% 42%, var(--accent-soft), var(--page) 72%); }
+.game-fullscreen { position: fixed; inset: 0; min-height: 100dvh; overflow: hidden; background: var(--swamp-fog); --swamp-fog: #65756a; --swamp-ink: #f3f7ef; --swamp-muted: #dde6da; --swamp-accent: #b9f0d5; }
+.dark .game-fullscreen { --swamp-fog: #1a2a29; --swamp-muted: #b9c8bd; --swamp-accent: #91d7ba; }
+/* HUD text without a panel sits on the dark forest in both themes. */
+.game-fullscreen .world-header > div:first-child, .game-fullscreen .world-objective, .game-fullscreen .game-instructions, .game-fullscreen .world-loading { color: var(--swamp-ink); text-shadow: 0 1px 8px #08100cb0; }
+.game-fullscreen .world-header p, .game-fullscreen .world-objective p, .game-fullscreen .game-instructions { color: var(--swamp-muted); }
+.game-fullscreen .wordmark span, .game-fullscreen .world-objective > svg { color: var(--swamp-accent); }
+.game-fullscreen::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 48%, transparent 45%, #070d0a80 115%); }
 .game-fullscreen .game-viewport { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; touch-action: none; }
 .game-fullscreen .game-viewport canvas { border-radius: 0; }
 .world-header { position: absolute; z-index: 2; top: max(26px, env(safe-area-inset-top)); left: 32px; right: 32px; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
