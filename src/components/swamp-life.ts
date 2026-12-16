@@ -1,18 +1,6 @@
 import * as THREE from "three";
 import { landAt } from "@/components/swamp";
-
-type Point = { x: number; z: number };
-type Toolkit = {
-  scene: THREE.Scene;
-  mesh: (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, parent?: THREE.Object3D) => THREE.Mesh;
-  box: (w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number, parent?: THREE.Object3D) => THREE.Mesh;
-  material: (color: string, roughness?: number) => THREE.MeshStandardMaterial;
-  glow: (color: string) => THREE.MeshBasicMaterial;
-  /** Free ground for wanderers: land, trees and buildings, but not other creatures. */
-  isFree: (x: number, z: number) => boolean;
-  /** Where the player can be teleported; residents keep away from these. */
-  landings: Point[];
-};
+import { bake, createSpacing, turnTo, type Toolkit } from "@/components/world-kit";
 
 export const castleSpot = { x: 7.5, z: -14 };
 
@@ -27,7 +15,8 @@ export const fisherSpot = (() => {
 const activities = ["walk", "stare", "haunt", "walk", "altar", "beckon", "crumble"] as const;
 type Activity = typeof activities[number] | "worship";
 
-export function createLife({ scene, mesh, box, material, glow, isFree, landings }: Toolkit) {
+export function createLife(kit: Toolkit) {
+  const { scene, mesh, box, material, glow } = kit;
   const shroud = material("#2b302d");
   const moss = material("#46543a");
   const purple = material("#3f3548");
@@ -345,24 +334,14 @@ export function createLife({ scene, mesh, box, material, glow, isFree, landings 
     return { root, tail, radius: .42 + index * .13, angle: index * 1.6 };
   });
 
-  const creatures = [
+  bake(guide.root);
+  bake(castle, [flag]);
+  residents.forEach(({ root }) => bake(root));
+
+  const { isBlocked, canRoam } = createSpacing([
     ...residents.map(({ root }) => ({ root, radius: .5 })),
     ...wolves.map(({ root }) => ({ root, radius: .6 })),
-  ];
-  /** Creatures block each other, but a step that moves away is always allowed so nobody gets stuck. */
-  function isBlocked(x: number, z: number, from: THREE.Vector3, radius: number, self?: THREE.Object3D) {
-    return creatures.some(({ root, radius: other }) => {
-      if (root === self) return false;
-      const next = Math.hypot(x - root.position.x, z - root.position.z);
-      return next < radius + other && next < Math.hypot(from.x - root.position.x, from.z - root.position.z);
-    });
-  }
-  function canRoam(x: number, z: number, root: THREE.Object3D, radius: number, player: THREE.Vector3) {
-    const apart = Math.hypot(x - player.x, z - player.z);
-    if (apart < radius + .6 && apart < Math.hypot(root.position.x - player.x, root.position.z - player.z)) return false;
-    return isFree(x, z) && !landings.some((spot) => Math.hypot(x - spot.x, z - spot.z) < radius + .6) && !isBlocked(x, z, root.position, radius, root);
-  }
-  const turnTo = (from: number, to: number, amount: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * amount;
+  ], kit);
 
   function updateResident(npc: typeof residents[number], index: number, time: number, dt: number, player: THREE.Vector3) {
     const { root, body, head, arms } = npc;

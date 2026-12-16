@@ -205,6 +205,15 @@ try {
   await page.waitForSelector('.game-exhibit[data-status="ready"]');
   assert.ok(await page.locator('html').evaluate((el) => el.classList.contains('dark')));
   assert.equal(await scene.getAttribute('data-sky'), 'night', 'Dark theme is night');
+  await page.getByRole('button', { name: 'Pindah ke map Padang Ksatria' }).click();
+  await page.waitForSelector('.game-exhibit[data-status="ready"][data-map="meadow"]');
+  await page.waitForFunction(() => document.querySelector('.game-viewport').dataset.map === 'meadow');
+  assert.equal(await page.locator('canvas').count(), 1, 'Switching maps replaces the world canvas');
+  assert.equal(new Set((await scene.getAttribute('data-npc-shapes')).split(',')).size, 5, 'The meadow has its own five residents');
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('.game-viewport')?.dataset.map === 'meadow');
+  await page.getByRole('button', { name: 'Pindah ke map Hutan Rawa' }).click();
+  await page.waitForFunction(() => document.querySelector('.game-viewport').dataset.map === 'swamp');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForTimeout(300);
   const staticCamera = await scene.getAttribute('data-camera');

@@ -295,6 +295,13 @@ a { text-decoration: none; }
 /* Full-screen game shell. Only the native portal dialog scrolls. */
 .game-fullscreen { position: fixed; inset: 0; min-height: 100dvh; overflow: hidden; background: var(--swamp-fog); --swamp-fog: #65756a; --swamp-ink: #f3f7ef; --swamp-muted: #dde6da; --swamp-accent: #b9f0d5; }
 .dark .game-fullscreen { --swamp-fog: #1a2a29; --swamp-muted: #b9c8bd; --swamp-accent: #91d7ba; }
+.game-fullscreen[data-map="meadow"] { --swamp-fog: #6d7354; --swamp-ink: #fffdf2; --swamp-muted: #f3f0da; --swamp-accent: #ffe2a0; }
+.dark .game-fullscreen[data-map="meadow"] { --swamp-fog: #1b2638; --swamp-muted: #ccd5e2; --swamp-accent: #ffd98a; }
+.game-fullscreen[data-map="meadow"] .game-instructions { background: #17200f80; border-radius: 10px; padding: 6px 16px; }
+.game-fullscreen[data-map="meadow"] .world-objective, .game-fullscreen[data-map="meadow"] .world-header > div:first-child { text-shadow: 0 1px 3px #0c140ae6, 0 0 16px #0c140ab3; }
+.icon-button.map-switch { width: auto; gap: 8px; padding-inline: 13px; font-size: 12px; white-space: nowrap; }
+@media (max-width: 767px) { .icon-button.map-switch { padding: 0; } .map-switch span { display: none; } }
+@media (max-width: 380px) { .game-fullscreen .world-tools { gap: 4px; } .game-fullscreen .world-tools .icon-button { width: 33px; height: 33px; } }
 /* HUD text without a panel sits on the dark forest in both themes. */
 .game-fullscreen .world-header > div:first-child, .game-fullscreen .world-objective, .game-fullscreen .game-instructions, .game-fullscreen .world-loading { color: var(--swamp-ink); text-shadow: 0 1px 8px #08100cb0; }
 .game-fullscreen .world-header p, .game-fullscreen .world-objective p, .game-fullscreen .game-instructions { color: var(--swamp-muted); }

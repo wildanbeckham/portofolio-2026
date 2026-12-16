@@ -1,8 +1,10 @@
 "use client";
 
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowsClockwise, Compass, Pause, Play, X } from "@phosphor-icons/react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowsClockwise, Compass, MapTrifold, Pause, Play, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { navLinks, profile } from "@/data/content";
+import { mapInfo, mapOrder, type MapId } from "@/data/maps";
+import { setMap, useMap } from "@/components/map-store";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { GameWorld } from "@/components/game-world";
 
@@ -13,16 +15,16 @@ const directions = [
   { key: "arrowright", label: "Gerak kanan", icon: ArrowRight },
 ];
 
-const portraits = [
-  { name: "Altar Wildan", description: "Cerita di balik pembuat dunia ini.", kind: "altar" },
-  { name: "Gerbang Keahlian", description: "Teknologi yang menjadi bekal setiap proyek.", kind: "portal" },
-  { name: "Gerbang Proyek", description: "Jelajahi karya yang sudah dibangun.", kind: "portal" },
-  { name: "Penjaga Rawa", description: "Punya ide proyek? Ia tahu jalannya.", kind: "npc" },
-];
+function portraitFor(index: number, map: MapId) {
+  if (index === 0) return { name: mapInfo[map].statue.name, description: "Cerita di balik pembuat dunia ini.", kind: "altar" };
+  if (index === 1) return { name: "Gerbang Keahlian", description: "Teknologi yang menjadi bekal setiap proyek.", kind: "portal" };
+  if (index === 2) return { name: "Gerbang Proyek", description: "Jelajahi karya yang sudah dibangun.", kind: "portal" };
+  return { ...mapInfo[map].guide, kind: "npc" };
+}
 
-function InteractionPortrait({ index, world, ready }: { index: number; world: RefObject<GameWorld | null>; ready: boolean }) {
+function InteractionPortrait({ index, map, world, ready }: { index: number; map: MapId; world: RefObject<GameWorld | null>; ready: boolean }) {
   const host = useRef<HTMLDivElement>(null);
-  const portrait = portraits[index];
+  const portrait = portraitFor(index, map);
   useEffect(() => {
     if (!host.current || !world.current || !ready) return;
     const element = host.current;
@@ -48,6 +50,16 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
   const [paused, setPaused] = useState(false);
   const [active, setActive] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const map = useMap();
+  const info = mapInfo[map];
+  const otherMap = mapOrder[(mapOrder.indexOf(map) + 1) % mapOrder.length];
+
+  function switchMap() {
+    setStatus("loading");
+    setPaused(false);
+    setMap(otherMap);
+    viewport.current?.focus({ preventScroll: true });
+  }
 
   const openPortal = useCallback((index: number) => {
     game.current?.pause(true);
@@ -70,13 +82,13 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
     let world: GameWorld | undefined;
     import("@/components/game-world").then(({ createGameWorld }) => {
       if (disposed || !viewport.current || !hint.current || !labels.current) return;
-      world = createGameWorld(viewport.current, hint.current, labels.current, openPortal, () => setStatus("error"));
+      world = createGameWorld(map, viewport.current, hint.current, labels.current, openPortal, () => setStatus("error"));
       game.current = world;
       world.pause(!!dialog.current?.open);
       setStatus("ready");
     }).catch(() => { if (!disposed) setStatus("error"); });
     return () => { disposed = true; world?.dispose(); game.current = null; };
-  }, [attempt, openPortal]);
+  }, [attempt, map, openPortal]);
 
   useEffect(() => {
     if (active !== null) {
@@ -123,7 +135,7 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
   }
 
   return (
-    <div className="game-exhibit game-fullscreen" data-status={status} data-paused={paused || active !== null}
+    <div className="game-exhibit game-fullscreen" data-status={status} data-map={map} data-paused={paused || active !== null}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) game.current?.clearInput(); }}>
       <div ref={viewport} className="game-viewport" tabIndex={status === "ready" ? 0 : -1} role="group" aria-label="Dunia 3D, kendalikan robot" aria-describedby="game-instructions"
         onPointerDown={() => viewport.current?.focus({ preventScroll: true })}
@@ -132,6 +144,7 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
       <header className="world-header">
         <div><h1 className="wordmark">{profile.shortName}<span>.</span></h1><p>Portfolio world</p></div>
         <div className="world-tools">
+          <button type="button" className="icon-button map-switch" disabled={status === "loading"} aria-label={`Pindah ke map ${mapInfo[otherMap].name}`} onClick={switchMap}><MapTrifold size={18} /><span>{mapInfo[otherMap].name}</span></button>
           <ThemeToggle />
           <button type="button" className="icon-button" disabled={status !== "ready"} aria-label={paused ? "Lanjutkan game" : "Jeda game"} onClick={() => setPaused(!paused)}>{paused ? <Play size={18} /> : <Pause size={18} />}</button>
           <button type="button" className="icon-button" disabled={status !== "ready"} aria-label="Reset posisi robot" onClick={() => game.current?.reset()}><ArrowsClockwise size={18} /></button>
@@ -139,17 +152,17 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
       </header>
 
       <div ref={labels} className="world-portal-labels" aria-label="Tempat interaksi di dunia">
-        {navLinks.map((link, index) => <button type="button" key={link.href} aria-label={index === 0 ? "Interaksi patung Tentang Saya" : index === 3 ? "Bicara dengan NPC Kontak" : `Masuk portal ${link.label}`} onClick={() => { game.current?.visit(index); openPortal(index); }}><span>{index === 0 ? "ALTAR" : index === 3 ? "NPC" : "PORTAL"}</span>{link.label}<span aria-hidden="true">↗</span></button>)}
+        {navLinks.map((link, index) => <button type="button" key={link.href} aria-label={index === 0 ? "Interaksi patung Tentang Saya" : index === 3 ? "Bicara dengan NPC Kontak" : `Masuk portal ${link.label}`} onClick={() => { game.current?.visit(index); openPortal(index); }}><span>{index === 0 ? info.statue.label : index === 3 ? "NPC" : "PORTAL"}</span>{link.label}<span aria-hidden="true">↗</span></button>)}
       </div>
 
       {status !== "ready" && <div className="world-loading" role="status">
-        {status === "loading" ? <><div className="game-loading-island" /><p>Menyiapkan dunia Wildan...</p></> : <><p>Dunia 3D belum bisa dimuat.<br />Buka konten lewat menu di bawah.</p><button type="button" className="button button-quiet" onClick={() => { setStatus("loading"); setPaused(false); setAttempt(attempt + 1); }}>Coba lagi</button></>}
+        {status === "loading" ? <><div className="game-loading-island" /><p>Menyiapkan {info.name}...</p></> : <><p>Dunia 3D belum bisa dimuat.<br />Buka konten lewat menu di bawah.</p><button type="button" className="button button-quiet" onClick={() => { setStatus("loading"); setPaused(false); setAttempt(attempt + 1); }}>Coba lagi</button></>}
       </div>}
       {paused && active === null && <div className="game-pause-label">Game dijeda</div>}
 
-      <aside className="world-objective"><Compass size={20} /><div><strong>Jelajahi hutan rawa Wildan.</strong><p>Ikuti cahaya lentera. Altar menyimpan cerita, dan Penjaga Rawa menunggu di ujung jalan.</p></div></aside>
+      <aside className="world-objective"><Compass size={20} /><div><strong>{info.title}</strong><p>{info.objective}</p></div></aside>
       <div className="world-bottom">
-        <p ref={hint} className="game-hint" role="status">Ikuti jalan setapak dan lentera untuk menemukan gerbang.</p>
+        <p ref={hint} className="game-hint" role="status">{info.hint}</p>
         <div className="game-control-bar">
           <div className="game-dpad" aria-label="Kontrol gerakan">
             {directions.map(({ key, label, icon: Icon }) => <button type="button" key={key} aria-label={label} disabled={status !== "ready" || paused}
@@ -180,10 +193,10 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
           else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
         }}
         onClick={(event) => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.current?.close(); } }}>
-        <div className="portal-modal-header"><div><span className="mono-label">{active === 0 ? "Altar Wildan" : active === 3 ? "Penjaga rawa" : "Portal portfolio"}</span><h2 id="portal-title">{active === null ? "Portfolio" : navLinks[active].label}</h2></div><button type="button" className="icon-button" aria-label="Tutup modal dan kembali bermain" onClick={() => dialog.current?.close()} autoFocus><X size={22} /></button></div>
+        <div className="portal-modal-header"><div><span className="mono-label">{active === 0 ? info.statue.name : active === 3 ? info.guide.name : "Portal portfolio"}</span><h2 id="portal-title">{active === null ? "Portfolio" : navLinks[active].label}</h2></div><button type="button" className="icon-button" aria-label="Tutup modal dan kembali bermain" onClick={() => dialog.current?.close()} autoFocus><X size={22} /></button></div>
         <div className="portal-modal-body">
           <div className="portal-modal-content" key={`content-${active}`}>{active !== null && children[active]}</div>
-          {active !== null && <InteractionPortrait key={active} index={active} world={game} ready={status === "ready"} />}
+          {active !== null && <InteractionPortrait key={active} index={active} map={map} world={game} ready={status === "ready"} />}
         </div>
         <div className="portal-modal-footer"><span>Game dijeda selama kamu menjelajah.</span><button type="button" className="text-link" onClick={() => dialog.current?.close()}>Kembali bermain <kbd>Esc</kbd></button></div>
       </dialog>

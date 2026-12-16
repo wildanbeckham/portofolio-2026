@@ -19,7 +19,7 @@ export function Contact() {
   return (
     <section id="contact" className="section contact-section">
       <div className="page-container">
-        <Reveal><h2 className="section-heading">Halo, perlu bantuan<br /><span className="text-accent">untuk proyekmu?</span></h2><p className="section-description">Aku penjaga rawa ini. Ini yang bisa Wildan bantu. Pilih kebutuhanmu, lalu hubungi langsung lewat kontak di bawah.</p></Reveal>
+        <Reveal><h2 className="section-heading">Halo, perlu bantuan<br /><span className="text-accent">untuk proyekmu?</span></h2><p className="section-description">Aku pemandu di sini. Ini yang bisa Wildan bantu. Pilih kebutuhanmu, lalu hubungi langsung lewat kontak di bawah.</p></Reveal>
         <Reveal>
           <ul className="npc-services" aria-label="Layanan Wildan">
             <li><h3>Website & landing page</h3><p>Website personal, company profile, dan halaman promosi yang responsif.</p></li>

@@ -1,8 +1,5 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-
-type Point = { x: number; z: number };
-type Obstacle = Point & { r: number };
+import { createTreeMaterial, limb, merge, paint, seeded, v, type LandOptions, type Obstacle, type Point } from "@/components/world-kit";
 
 const waterLevel = -.13;
 /** Dry ground needed under the robot, so its feet never hang over the water. */
@@ -15,15 +12,6 @@ const ponds = [
   { x: 3.6, z: 11.2, rx: 3.6, rz: 2.2 },
   { x: 17, z: 1.4, rx: 2.4, rz: 1.8 },
 ];
-
-function seeded(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** Approximate distance to the nearest shore: positive on dry land, negative in the swamp. */
 export function landAt(x: number, z: number) {
@@ -45,38 +33,8 @@ function heightAt(x: number, z: number) {
   return (bank - 1) * .75;
 }
 
-function limb(from: THREE.Vector3, to: THREE.Vector3, r0: number, r1: number, sides = 5) {
-  const direction = to.clone().sub(from);
-  const geometry = new THREE.CylinderGeometry(r1, r0, direction.length(), sides, 1, true);
-  geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize()));
-  const middle = from.clone().add(to).multiplyScalar(.5);
-  return geometry.translate(middle.x, middle.y, middle.z);
-}
-
-function paint(source: THREE.BufferGeometry, color: string, random: () => number) {
-  const geometry = source.index ? source.toNonIndexed() : source;
-  if (geometry !== source) source.dispose();
-  geometry.deleteAttribute("uv");
-  const base = new THREE.Color(color);
-  const count = geometry.attributes.position.count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i += 3) {
-    const shade = .82 + random() * .36;
-    for (let j = 0; j < 3; j++) colors.set([base.r * shade, base.g * shade, base.b * shade], (i + j) * 3);
-  }
-  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  return geometry;
-}
-
-function merge(parts: THREE.BufferGeometry[]) {
-  const geometry = mergeGeometries(parts);
-  parts.forEach((part) => part.dispose());
-  return geometry;
-}
-
 const bark = "#4b463b";
 const moss = "#5d6b45";
-const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 function roots(random: () => number, spread: number) {
   return Array.from({ length: 5 }, (_, i) => {
@@ -166,7 +124,7 @@ function cattail(seed: number) {
   })]);
 }
 
-export function createSwamp(scene: THREE.Scene, options: { trails: Point[][]; clearings: Obstacle[] }) {
+export function createSwamp(scene: THREE.Scene, options: LandOptions) {
   const random = seeded(2026);
   const group = new THREE.Group();
   scene.add(group);
@@ -246,23 +204,7 @@ export function createSwamp(scene: THREE.Scene, options: { trails: Point[][]; cl
   water.position.y = waterLevel;
   group.add(water);
 
-  // Trees share one material: gentle wind, plus a dithered window so they never hide the robot.
-  const treeMaterial = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true, side: THREE.DoubleSide }));
-  treeMaterial.onBeforeCompile = (shader) => {
-    shader.uniforms.windTime = uniforms.time;
-    shader.uniforms.focus = uniforms.focus;
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float windTime;").replace("#include <begin_vertex>", `#include <begin_vertex>
-      float windPhase = instanceMatrix[3].x * .7 + instanceMatrix[3].z * .4;
-      transformed.x += sin(windTime * 1.1 + windPhase) * position.y * position.y * .0045;
-      transformed.z += cos(windTime * .8 + windPhase) * position.y * position.y * .003;`);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 focus;").replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
-      vec3 seen = -vViewPosition;
-      float gap = length(seen.xy / seen.z - focus.xy / focus.z);
-      float behind = smoothstep(-.4, .4, focus.z + .9 - seen.z);
-      float opacityHere = max(behind, smoothstep(.14, .34, gap)) * smoothstep(.48, .74, seen.z / focus.z);
-      float dither = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))));
-      if (opacityHere <= dither) discard;`);
-  };
+  const treeMaterial = keep(createTreeMaterial(uniforms));
   const plantMaterial = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true, side: THREE.DoubleSide }));
 
   type Placement = Point & { scale: number; y?: number; turn?: number };

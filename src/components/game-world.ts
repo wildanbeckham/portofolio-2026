@@ -1,28 +1,18 @@
 import * as THREE from "three";
 import { navLinks } from "@/data/content";
-import { createSwamp } from "@/components/swamp";
-import { castleSpot, createLife, fisherSpot } from "@/components/swamp-life";
+import { mapInfo, type MapId } from "@/data/maps";
+import { maps } from "@/components/maps";
+import { createRestingKnight } from "@/components/meadow-life";
 
-const stations = [
-  { x: 0, z: 0, kind: "statue", reach: 2.15, labelY: 3.8, approach: 1.9 },
-  { x: -3.5, z: -12, kind: "portal", reach: 1.55, labelY: 3.1, approach: 1.15 },
-  { x: 15, z: -7.5, kind: "portal", reach: 1.55, labelY: 3.1, approach: 1.15 },
-  { x: 12.5, z: 7.5, kind: "npc", reach: 1.8, labelY: 3.1, approach: 1.3 },
-];
-const spawn = { x: 0, z: 2.8 };
-const windmillSpot = { x: -13, z: -3.5 };
-// Winding trails from the altar to every point of interest.
-const trails = [
-  [stations[0], { x: -2.6, z: -4 }, { x: -1.6, z: -8.5 }, stations[1]],
-  [stations[0], { x: 4.5, z: -2.6 }, { x: 9, z: -6.6 }, stations[2]],
-  [stations[0], { x: 4.4, z: 3.8 }, { x: 8.6, z: 4.4 }, stations[3]],
-  [stations[0], { x: -5, z: 1.2 }, { x: -9, z: -1.6 }, windmillSpot],
-];
 const keys = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " "]);
 
 export type GameWorld = ReturnType<typeof createGameWorld>;
 
-export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement, labels: HTMLDivElement, onPortal: (index: number) => void, onError: () => void) {
+export function createGameWorld(mapId: MapId, host: HTMLDivElement, hint: HTMLParagraphElement, labels: HTMLDivElement, onPortal: (index: number) => void, onError: () => void) {
+  const map = maps[mapId];
+  const info = mapInfo[mapId];
+  const { stations, spawn, mill, palette, camera: shot } = map;
+  const isMeadow = mapId === "meadow";
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
   renderer.shadowMap.enabled = true;
@@ -31,7 +21,7 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
   renderer.domElement.setAttribute("aria-hidden", "true");
   host.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 120);
+  const camera = new THREE.PerspectiveCamera(shot.fov, 1, .1, shot.far);
   const target = new THREE.Vector3(0, 0.5, 0);
   const cameraGoal = new THREE.Vector3();
   const materials: THREE.Material[] = [];
@@ -40,14 +30,14 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
     materials.push(value);
     return value;
   };
-  const stone = material("#56645a");
-  const dark = material("#26332c");
-  const pale = material("#b4bfae");
-  const accent = material("#4ea783");
+  const stone = material(palette.stone);
+  const dark = material(palette.dark);
+  const pale = material(palette.pale);
+  const accent = material(palette.accent);
   const light = new THREE.HemisphereLight(0xc3d3c4, 0x2c3126, 2);
   scene.add(light);
   const sun = new THREE.DirectionalLight(0xe6dfbf, 1.8);
-  const sunOffset = new THREE.Vector3(-11, 18, 5);
+  const sunOffset = new THREE.Vector3(...map.sunOffset);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, far: 60 });
@@ -56,9 +46,9 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
   sun.shadow.autoUpdate = false;
   let shadowTick = 0;
   scene.add(sun, sun.target);
-  const swamp = createSwamp(scene, {
-    trails,
-    clearings: [...stations.map(({ x, z }) => ({ x, z, r: 3 })), { ...spawn, r: 2.6 }, { ...windmillSpot, r: 3.2 }, { ...castleSpot, r: 4.2 }, { ...fisherSpot, r: 2.4 }],
+  const land = map.createLand(scene, {
+    trails: map.trails.map((trail) => [...trail]),
+    clearings: [...stations.map(({ x, z }) => ({ x, z, r: 3 })), { ...spawn, r: 2.6 }, { x: mill.x, z: mill.z, r: 3.2 }, ...map.clearings],
   });
 
   function mesh(geometry: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = scene) {
@@ -73,34 +63,35 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
     return mesh(new THREE.BoxGeometry(w, h, d), mat, x, y, z, parent);
   }
 
-  const obstacles = [...swamp.obstacles];
-  // An abandoned windmill still turns at the end of the western trail.
+  const obstacles = [...land.obstacles];
+  // A windmill turns at the end of the western trail: abandoned in the swamp, in full sail in the meadow.
   const windmill = new THREE.Group();
-  windmill.position.set(windmillSpot.x, 0, windmillSpot.z);
-  windmill.rotation.y = .35;
+  windmill.position.set(mill.x, 0, mill.z);
+  windmill.rotation.y = mill.turn;
+  windmill.scale.setScalar(mill.scale);
   scene.add(windmill);
   mesh(new THREE.CylinderGeometry(.85, .95, .16, 8), stone, 0, .05, 0, windmill);
-  obstacles.push({ x: windmill.position.x, z: windmill.position.z, r: 1.15 });
+  obstacles.push({ x: windmill.position.x, z: windmill.position.z, r: 1.15 * mill.scale });
   mesh(new THREE.CylinderGeometry(.25, .5, 2.7, 8), pale, 0, 1.35, 0, windmill);
-  mesh(new THREE.ConeGeometry(.55, .65, 8), accent, 0, 3, 0, windmill);
+  mesh(new THREE.ConeGeometry(.55, .65, 8), material(palette.millRoof), 0, 3, 0, windmill);
   const rotor = new THREE.Group();
   rotor.position.set(0, 2.35, .48);
   windmill.add(rotor);
   mesh(new THREE.SphereGeometry(.17, 10, 8), dark, 0, 0, .05, rotor);
   for (let i = 0; i < 4; i++) {
     const blade = new THREE.Group();
-    blade.rotation.z = i * Math.PI / 2 + (i === 2 ? .16 : 0);
+    blade.rotation.z = i * Math.PI / 2 + (mill.ruined && i === 2 ? .16 : 0);
     rotor.add(blade);
     box(.09, 1.2, .07, dark, 0, .7, 0, blade);
     // Torn sails: each blade has lost a different strip.
-    for (let strip = 0; strip < 4; strip++) if (strip !== i) box(.3 - (strip + i) % 3 * .06, .15, .045, pale, .13, .6 + strip * .19, .04, blade);
+    for (let strip = 0; strip < 4; strip++) if (!mill.ruined || strip !== i) box(mill.ruined ? .3 - (strip + i) % 3 * .06 : .34, .15, .045, pale, .13, .6 + strip * .19, .04, blade);
   }
   let disposed = false;
   const portalMaterial = new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, strength: { value: 0 } },
+    uniforms: { time: { value: 0 }, strength: { value: 0 }, low: { value: new THREE.Color().setStyle(map.portal.low, THREE.LinearSRGBColorSpace) }, high: { value: new THREE.Color().setStyle(map.portal.high, THREE.LinearSRGBColorSpace) } },
     vertexShader: `varying vec2 vUv;
       void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `varying vec2 vUv; uniform float time; uniform float strength;
+    fragmentShader: `varying vec2 vUv; uniform float time; uniform float strength; uniform vec3 low; uniform vec3 high;
       void main() {
         vec2 p = (vUv - 0.5) * 2.0;
         float r = length(p);
@@ -108,14 +99,14 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
         float spiral = pow(0.5 + 0.5 * sin(angle * 3.0 + r * 19.0 - time * 2.2), 3.0);
         float ripple = 0.5 + 0.5 * sin(r * 32.0 - time * 3.0);
         float rim = smoothstep(0.65, 0.98, r);
-        vec3 color = mix(vec3(0.06, 0.29, 0.23), vec3(0.48, 0.94, 0.74), spiral * 0.65 + rim * 0.35);
+        vec3 color = mix(low, high, spiral * 0.65 + rim * 0.35);
         float alpha = (0.4 + spiral * 0.28 + rim * 0.22 + ripple * 0.06 + strength * 0.08) * (1.0 - smoothstep(0.94, 1.0, r));
         gl_FragColor = vec4(color, alpha);
       }`,
     transparent: true, side: THREE.DoubleSide, depthWrite: false,
   });
   materials.push(portalMaterial);
-  const energyMaterial = new THREE.MeshBasicMaterial({ color: "#96ebc8" });
+  const energyMaterial = new THREE.MeshBasicMaterial({ color: map.portal.energy });
   materials.push(energyMaterial);
   function animatePortal(root: THREE.Group) {
     const surface = root.getObjectByName("vortex") as THREE.Mesh<THREE.CircleGeometry, THREE.ShaderMaterial>;
@@ -164,7 +155,7 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
       const a = i * Math.PI / 8;
       mesh(new THREE.OctahedronGeometry(i % 3 ? .027 : .045), energyMaterial, Math.cos(a) * .9, Math.sin(a) * .9, Math.sin(a * 3) * .13, orbit);
     }
-    const glow = new THREE.PointLight(0x66e0b0, 14, 9, 1.8);
+    const glow = new THREE.PointLight(map.portal.energy, map.portal.glow, 9, 1.8);
     glow.position.set(station.x, 1.5, station.z + .9);
     scene.add(glow);
     const beacon = mesh(new THREE.OctahedronGeometry(.16, 0), accent, 0, 3, 0, root);
@@ -192,7 +183,6 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
   }
   const { root: player, body, legs, arms } = robot(accent);
   player.position.set(spawn.x, 0, spawn.z);
-  // The robot carries the only warm light into the woods.
   const flameMaterial = new THREE.MeshBasicMaterial({ color: "#ffc06b" });
   materials.push(flameMaterial);
   function lantern(arm: THREE.Object3D) {
@@ -200,34 +190,61 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
     box(.13, .16, .13, flameMaterial, 0, -.4, .16, arm);
     box(.2, .04, .2, dark, 0, -.5, .16, arm);
   }
-  lantern(arms[1]);
+  if (isMeadow) {
+    // Dressed for the field: plumed helm, cape, sword and a shield on the back.
+    const steel = material("#8b969b", .45);
+    const gold = material("#c79a45", .45);
+    const crimson = material("#a3322d");
+    crimson.side = THREE.DoubleSide;
+    box(.78, .2, .64, steel, 0, 1.52, 0, body);
+    box(.6, .12, .5, steel, 0, 1.67, 0, body);
+    box(.08, .34, .06, gold, 0, 1.5, .33, body);
+    for (const side of [-1, 1]) {
+      box(.08, .42, .5, steel, side * .37, 1.26, -.02, body);
+      box(.26, .16, .32, steel, side * .42, .98, 0, body);
+    }
+    for (let i = 0; i < 5; i++) mesh(new THREE.ConeGeometry(.085, .36, 5), crimson, 0, 1.86 - i * .05, .12 - i * .1, body).rotation.x = -.4 - i * .3;
+    const cape = box(.62, .78, .04, crimson, 0, .66, -.3, body);
+    cape.rotation.x = .14;
+    box(.22, .22, .03, gold, 0, .78, .215, body).rotation.z = Math.PI / 4;
+    const sword = new THREE.Group();
+    sword.position.set(0, -.28, .1);
+    sword.rotation.x = Math.PI / 2 + .2;
+    arms[1].add(sword);
+    box(.07, .95, .025, steel, 0, .56, 0, sword);
+    box(.28, .05, .06, gold, 0, .08, 0, sword);
+  } else lantern(arms[1]);
+  // Warm light the robot carries: always in the swamp, only after dark in the meadow.
   const lanternLight = new THREE.PointLight(0xffa851, 18, 10, 1.7);
   scene.add(lanternLight);
 
-  // A stepped stone altar and a larger, motionless carving at the center of the clearing.
   const altar = new THREE.Group();
   scene.add(altar);
-  mesh(new THREE.CylinderGeometry(1.55, 1.7, .18, 8), stone, 0, .06, 0, altar);
-  mesh(new THREE.CylinderGeometry(1.2, 1.4, .2, 8), pale, 0, .24, 0, altar);
-  box(1.05, .55, .95, stone, 0, .6, 0, altar);
-  box(1.2, .12, 1.1, pale, 0, .93, 0, altar);
-  box(.55, .19, .035, dark, 0, .61, .49, altar);
-  const statue = robot(pale, pale, stone, stone);
-  altar.add(statue.root);
-  statue.root.position.y = .99;
-  statue.root.scale.setScalar(1.25);
-  statue.arms[0].rotation.x = -.65;
-  box(.34, .4, .09, stone, -.5, .88, .24, statue.body).rotation.x = -.35;
+  if (isMeadow) createRestingKnight({ mesh, box, material }, altar);
+  else {
+    // A stepped stone altar and a larger, motionless carving at the center of the clearing.
+    mesh(new THREE.CylinderGeometry(1.55, 1.7, .18, 8), stone, 0, .06, 0, altar);
+    mesh(new THREE.CylinderGeometry(1.2, 1.4, .2, 8), pale, 0, .24, 0, altar);
+    box(1.05, .55, .95, stone, 0, .6, 0, altar);
+    box(1.2, .12, 1.1, pale, 0, .93, 0, altar);
+    box(.55, .19, .035, dark, 0, .61, .49, altar);
+    const statue = robot(pale, pale, stone, stone);
+    altar.add(statue.root);
+    statue.root.position.y = .99;
+    statue.root.scale.setScalar(1.25);
+    statue.arms[0].rotation.x = -.65;
+    box(.34, .4, .09, stone, -.5, .88, .24, statue.body).rotation.x = -.35;
+  }
   obstacles.push({ x: 0, z: 0, r: 1.8 });
 
-  const life = createLife({
+  const life = map.createLife({
     scene, mesh, box, material,
     glow(color) {
       const value = new THREE.MeshBasicMaterial({ color });
       materials.push(value);
       return value;
     },
-    isFree: (x, z) => swamp.canWalk(x, z) && !obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + .15),
+    isFree: (x, z) => land.canWalk(x, z) && !obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + .15),
     landings: [spawn, ...stations.map((station) => ({ x: station.x, z: station.z + station.approach }))],
   });
   obstacles.push(...life.obstacles);
@@ -235,7 +252,7 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
   service.position.set(stations[3].x, 0, stations[3].z);
   const serviceMarker = mesh(new THREE.OctahedronGeometry(.12), accent, stations[3].x, 2.7, stations[3].z);
   obstacles.push({ x: stations[3].x, z: stations[3].z, r: .85 });
-  const canMove = (x: number, z: number) => swamp.canWalk(x, z)
+  const canMove = (x: number, z: number) => land.canWalk(x, z)
     && !obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.r)
     && !life.isBlocked(x, z, player.position, .4);
   const shadowMaterial = new THREE.MeshBasicMaterial({ color: "#0b130e", transparent: true, opacity: .35, depthWrite: false });
@@ -258,6 +275,7 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
   let enteredPortal = -1;
   let distance = 19;
   let dirty = true;
+  let lanternPower: number = map.day.lantern;
 
   function render() {
     if (!disposed) {
@@ -267,7 +285,7 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
       lanternLight.position.set(player.position.x + .3, player.position.y + 1.5, player.position.z + .5);
       sun.shadow.needsUpdate = dirty || shadowTick++ % 2 === 0;
       camera.updateMatrixWorld();
-      swamp.update(weatherTime, player.position, camera);
+      land.update(weatherTime, player.position, camera);
       renderer.render(scene, camera);
       host.dataset.weather = `${weatherTime.toFixed(4)},${rotor.rotation.z.toFixed(4)}`;
       const inhabitants = life.snapshot();
@@ -296,7 +314,7 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
     if (next !== nearby || dirty) {
       nearby = next;
       host.dataset.nearby = String(next);
-      hint.textContent = next < 0 ? "Ikuti jalan setapak dan lentera untuk menemukan gerbang." : next === 0 ? "Patung Wildan. Tekan E atau Interaksi untuk membaca tentang saya." : next === 3 ? "NPC Kontak. Tekan E atau Interaksi untuk melihat layanan dan kontak." : `Portal ${navLinks[next].label}. Berjalan masuk atau tekan E.`;
+      hint.textContent = next < 0 ? info.hint : next === 0 ? info.statueHint : next === 3 ? "NPC Kontak. Tekan E atau Interaksi untuk melihat layanan dan kontak." : `Portal ${navLinks[next].label}. Berjalan masuk atau tekan E.`;
     }
     const inside = stations.findIndex((station) => station.kind === "portal" && Math.abs(player.position.x - station.x) < .65 && Math.abs(player.position.z - station.z) < .5 && player.position.y < .8);
     if (inside < 0) enteredPortal = -1;
@@ -312,8 +330,8 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
     // Tracking is essential on the larger map; reduced motion removes lag and parallax.
     const followX = player.position.x;
     const followZ = player.position.z;
-    target.set(followX, .7, followZ);
-    cameraGoal.set(distance * .39 + pointer.x * 1.25 * amount + followX, distance * .62 - pointer.y * .8 * amount, distance * .855 + followZ);
+    target.set(followX, shot.aim * (isMeadow ? distance / 17 : 1), followZ);
+    cameraGoal.set(distance * shot.side + pointer.x * 1.25 * amount + followX, distance * shot.height - pointer.y * .8 * amount, distance * shot.back + followZ);
     if (instant) camera.position.copy(cameraGoal);
     else camera.position.lerp(cameraGoal, 1 - Math.exp(-4 * dt));
     camera.lookAt(target);
@@ -327,7 +345,7 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
       weatherTime += dt;
       rotor.rotation.z = -weatherTime * .35;
       // Uneven flicker, like a flame in damp air.
-      lanternLight.intensity = 18 + Math.sin(weatherTime * 9) * 1.1 + Math.sin(weatherTime * 23.7) * .9;
+      lanternLight.intensity = lanternPower * (1 + Math.sin(weatherTime * 9) * .06 + Math.sin(weatherTime * 23.7) * .05);
     }
     const right = Number(pressed.has("d") || pressed.has("arrowright")) - Number(pressed.has("a") || pressed.has("arrowleft"));
     const forward = Number(pressed.has("s") || pressed.has("arrowdown")) - Number(pressed.has("w") || pressed.has("arrowup"));
@@ -379,7 +397,7 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
     renderer.setSize(width, height, false);
     camera.aspect = width / Math.max(height, 1);
     distance = camera.aspect < 1 ? Math.max(24, 15 / camera.aspect) : 17;
-    swamp.setView(distance, renderer.domElement.height, camera.fov);
+    land.setView(distance, renderer.domElement.height, camera.fov);
     camera.updateProjectionMatrix();
     updateCamera(true);
     render();
@@ -392,11 +410,15 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
   function pointerLeave() { pointer.set(0, 0); }
   function themeChange() {
     const isDark = document.documentElement.classList.contains("dark");
-    swamp.setNight(isDark);
-    light.intensity = isDark ? 1.7 : 2.6;
-    light.color.set(isDark ? "#7fa3a6" : "#c3d3c4");
-    sun.intensity = isDark ? 2 : 2.5;
-    sun.color.set(isDark ? "#8fb9cf" : "#e6dfbf");
+    land.setNight(isDark);
+    const mood = isDark ? map.night : map.day;
+    light.intensity = mood.fill;
+    light.color.set(mood.sky);
+    light.groundColor.set(mood.ground);
+    sun.intensity = mood.key;
+    sun.color.set(mood.sun);
+    lanternPower = lanternLight.intensity = mood.lantern;
+    host.dataset.map = mapId;
     host.dataset.sky = isDark ? "night" : "dusk";
     dirty = true;
     render();
@@ -569,7 +591,7 @@ export function createGameWorld(host: HTMLDivElement, hint: HTMLParagraphElement
       window.removeEventListener("blur", clearInput); document.removeEventListener("visibilitychange", schedule);
       reduced.removeEventListener("change", motionChange);
       renderer.domElement.removeEventListener("webglcontextlost", lostContext);
-      swamp.dispose();
+      land.dispose();
       scene.traverse((object) => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
       materials.forEach((value) => value.dispose());
       renderer.dispose(); renderer.domElement.remove();
