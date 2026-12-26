@@ -74,6 +74,7 @@ bool clayIs(float kind) { return kind == HAIR; }
 #else
 bool clayIs(float kind) { return kind != HAIR && abs(vClay.x - kind) < .5; }
 #endif
+// Value noise after Inigo Quilez, https://iquilezles.org
 float clayHash(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float clayNoise(vec3 x) {
   vec3 i = floor(x), f = fract(x);

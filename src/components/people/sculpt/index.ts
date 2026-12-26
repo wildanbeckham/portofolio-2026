@@ -49,8 +49,11 @@ const asked = new WeakSet<object>();
 /** A statue answers to everything a person can be asked, and does nothing. */
 const frozen = (): Motion => ({ style: resolveStyle(), footfall: 0, strain: 0, update() {}, settle() {}, grip: () => 0 });
 
-/** Downloads somebody ahead of time. `small` halves the pictures, which takes a quarter of the memory. */
-export const fetchPerson = (name: string, small = false) => fetchSculpt(`/people/${name}.bin`, small);
+/**
+ * Downloads somebody ahead of time. `small` halves the pictures, which takes a quarter of the memory.
+ * The ending is one of our own: a .bin is what download managers take away from the page and offer to save.
+ */
+export const fetchPerson = (name: string, small = false) => fetchSculpt(`/people/${name}.clay`, small);
 
 /** `name` is a file in public/people, without its ending. The work is cut into pieces of a few milliseconds, one per frame, so the world never stops when somebody arrives. */
 export async function createPerson(renderer: THREE.WebGLRenderer, name: string, { small = false, parcel = fetchPerson(name, small) }: { small?: boolean; parcel?: Promise<Parcel> } = {}): Promise<Figure> {

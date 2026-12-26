@@ -35,7 +35,7 @@ Place your CV at `public/cv.pdf` for the download link.
 The portfolio is a small 3D game (three.js) with two maps: a haunted swamp and a meadow full of knights.
 
 - Side quests, small talk and everything else people say live in `src/data/quests.ts`. The keepsakes take their facts from `content.ts`.
-- People are sculpted in code and baked ahead of time. `scripts/people/cast/<name>.mjs` is the recipe, `public/people/<name>.bin` is what the game loads. After changing a recipe, run `node scripts/people/bake.mjs <name>`. More in `scripts/people/README.md`.
+- People are sculpted in code and baked ahead of time. `scripts/people/cast/<name>.mjs` is the recipe, `public/people/<name>.clay` is what the game loads. After changing a recipe, run `node scripts/people/bake.mjs <name>`. More in `scripts/people/README.md`.
 - Sound is made in the browser (`src/components/sound/`), so there are no audio files. It starts switched off.
 
 ## Checks

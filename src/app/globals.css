@@ -194,7 +194,7 @@ a { text-decoration: none; }
 .contact-form label { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .contact-form > label { margin-top: 22px; }
 .contact-form input, .contact-form textarea { min-width: 0; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 13px 14px; color: var(--ink); font: inherit; font-size: 16px; }
-.contact-form input::placeholder, .contact-form textarea::placeholder { color: var(--muted); }
+.contact-form input::placeholder, .contact-form textarea::placeholder { color: var(--muted); font-size: 13px; }
 .contact-form textarea { resize: vertical; min-height: 135px; }
 .contact-form .button { margin-top: 22px; width: 100%; }
 .form-note { font-size: 11px; line-height: 1.6; color: var(--muted); margin-top: 15px; }

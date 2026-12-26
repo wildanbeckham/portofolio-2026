@@ -38,6 +38,8 @@ async function download(url: string, [seconds, ...more]: number[] = [10, 45]): P
     return await response.arrayBuffer();
   } catch (error) {
     if (!more.length) throw error;
+    // With no line at all the second try would fail as fast as the first. A phone between two networks is back within seconds.
+    if (!navigator.onLine) await new Promise((go) => { addEventListener("online", go, { once: true }); setTimeout(go, 20000); });
     await new Promise((go) => setTimeout(go, 800));
     return download(url, more);
   }

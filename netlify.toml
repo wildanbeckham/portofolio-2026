@@ -8,3 +8,9 @@
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+
+# The people of the game. Without a type they count as a nameless download, and some download managers want those.
+[[headers]]
+  for = "/people/*"
+  [headers.values]
+    Content-Type = "model/x-clay"

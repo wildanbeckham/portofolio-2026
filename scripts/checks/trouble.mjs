@@ -310,7 +310,7 @@ function onABadLine() {
   const { fetch } = window;
   const asked = window.asked = {};
   window.fetch = (url, options) => {
-    const [, who] = /people\/(.+)\.bin/.exec(url) ?? [];
+    const [, who] = /people\/(.+)\.clay/.exec(url) ?? [];
     asked[who] = (asked[who] ?? 0) + 1;
     if (who === "wraith") return new Promise((_, fail) => { options.signal.addEventListener("abort", () => fail(options.signal.reason)); });
     if (who === "fisherman" || who === "ferryman" || (who === "traveler" && asked[who] === 1)) return Promise.reject(new TypeError("Failed to fetch"));
@@ -318,8 +318,36 @@ function onABadLine() {
   };
 }
 
+/** Runs in the page, first of all: the line goes with the first figure that is asked for, and is back three seconds later. */
+function betweenNetworks() {
+  const { fetch } = window;
+  const asked = window.asked = new Set();
+  let line;
+  Object.defineProperty(navigator, "onLine", { get: () => line !== false });
+  window.fetch = async (url, options) => {
+    if (!/people\//.test(url)) return fetch(url, options);
+    asked.add(url);
+    if (line === undefined) { line = false; setTimeout(() => { line = true; dispatchEvent(new Event("online")); }, 3000); }
+    if (!line) throw new TypeError("Failed to fetch");
+    const response = await fetch(url, options);
+    asked.delete(url);
+    return response;
+  };
+}
+
 /** Whoever is late holds nobody up and has nothing to say yet. Whoever cannot come at all still has his story. */
 export async function latecomers(stage) {
+  await Promise.all([missing(stage), lostLine(stage)]);
+}
+
+/** Three seconds without a line, and everybody still comes. */
+async function lostLine(stage) {
+  const visitor = await Visitor.arrive(stage, { script: betweenNetworks });
+  await visitor.page.waitForFunction(() => window.asked.size === 0 && performance.getEntriesByType("resource").filter(({ name }) => name.includes("/people/")).length >= 10);
+  await visitor.leave();
+}
+
+async function missing(stage) {
   const visitor = await Visitor.arrive(stage, { script: onABadLine });
   assert.equal(await visitor.page.evaluate(() => window.asked.traveler), 2, "The visitor himself gets a second try");
   await visitor.walk(({ people: { wraith: [x, z] } }) => ({ x, z }), { within: 1 });

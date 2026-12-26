@@ -104,7 +104,7 @@ async function bake(name) {
   let low = 26, high = 47; while (high - low > 1) { const middle = (low + high) >> 1; if (fits(await save(middle, 3), 1.034)) low = middle; else high = middle; }
   const last = await Promise.all([1, 0, -1].map((more) => save(Math.min(Math.max(low + more, 24), 46), 6))), chosen = last.find((one) => fits(one)) ?? last.at(-1);
   const packed = pack({ ...people, images: chosen.images });
-  writeFileSync(join(out, `${name}.bin`), packed.file);
+  writeFileSync(join(out, `${name}.clay`), packed.file);
   lap("pack");
   // How much texture went to places no light ever reaches: garments there should cull more.
   const lit = figure.layers.map(() => [0, 0]);

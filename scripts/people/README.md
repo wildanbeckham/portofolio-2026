@@ -27,7 +27,7 @@ What the log tells:
 
 ## How it works
 
-Every garment and every part of a body is a layer: a distance field (how far is this point from the cloth), a paint function, bone weights and a surface. The baker cuts each layer into triangles, reduces and unfolds them, bakes colour, relief and shade into two pictures, and packs all of it into one `.bin`. In the game a person is one mesh on the shared skeleton (`src/components/people/skeleton.ts`), drawn in two calls.
+Every garment and every part of a body is a layer: a distance field (how far is this point from the cloth), a paint function, bone weights and a surface. The baker cuts each layer into triangles, reduces and unfolds them, bakes colour, relief and shade into two pictures, and packs all of it into one `.clay`. In the game a person is one mesh on the shared skeleton (`src/components/people/skeleton.ts`), drawn in two calls.
 
 Lengths are metres on an average adult of 1.75 and fit every build by themselves. Headwear and faces count in millimetres of the head. People face +z, their own left is +x.
 

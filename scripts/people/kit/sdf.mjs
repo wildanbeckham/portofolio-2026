@@ -1,6 +1,7 @@
 /**
  * Clay. A field is (x, y, z) => signed distance in metres, negative inside. Everything a person is
  * made of is one such function, so shapes can be added, carved, thickened and wrinkled freely.
+ * The soft minimum, ellipsoid, rounded box and round cone follow Inigo Quilez (https://iquilezles.org, MIT licence).
  */
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const mix = (a, b, t) => a + (b - a) * t;

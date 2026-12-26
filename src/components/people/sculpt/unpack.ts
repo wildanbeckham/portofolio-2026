@@ -28,7 +28,7 @@ export function guessWeight(bones: Uint8Array, weights: Uint8Array, x: number, y
 
 /**
  * Rebuilds the mesh by walking along the open edge of what is already there. The writer is
- * scripts/people/pack.mjs, which reads every file back through this function before it trusts it.
+ * scripts/people/kit/pack.mjs, which reads every file back through this function before it trusts it.
  */
 export function unpack({ points: n, spots: m, triangles, moves, strays, codes, box }: MeshInfo, data: Uint8Array) {
   let at = 0;

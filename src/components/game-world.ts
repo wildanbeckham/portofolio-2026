@@ -195,7 +195,8 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
   const shade = new THREE.RingGeometry(0, .56, 28, 5).rotateX(-Math.PI / 2);
   shade.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: shade.attributes.position.count }, (_, i) => {
     const reach = Math.hypot(shade.attributes.position.getX(i), shade.attributes.position.getZ(i)) / .56;
-    return [.04, .07, .05, .62 * (1 - reach * reach) ** 1.6];
+    // Rounding puts some points of the rim a hair beyond it.
+    return [.04, .07, .05, .62 * Math.max(0, 1 - reach * reach) ** 1.6];
   }).flat(), 4));
   const shadowMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   materials.push(shadowMaterial);
