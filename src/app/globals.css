@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../components/hud/hud.css";
 
 /* Game layers: canvas 0, portal labels 1, HUD 2. Native dialog uses the top layer. */
 :root {
@@ -123,7 +124,7 @@ a { text-decoration: none; }
 .game-action-buttons { display: flex; gap: 7px; }
 .game-action-buttons button { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 11px; }
 .game-action-buttons button:last-child { background: var(--accent); color: var(--accent-ink); }
-.game-action-buttons kbd { font-family: var(--font-jetbrains); font-size: 9px; opacity: .8; }
+.game-action-buttons kbd { font-family: var(--font-jetbrains); font-size: 9px; opacity: .9; }
 .game-instructions { font-size: 11px; line-height: 1.6; color: var(--muted); margin-top: 12px; }
 .game-hint { font-size: 11px; line-height: 1.6; color: var(--accent); min-height: 18px; margin-top: 6px; }
 .game-destinations { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 13px; }
@@ -192,7 +193,7 @@ a { text-decoration: none; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .contact-form label { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .contact-form > label { margin-top: 22px; }
-.contact-form input, .contact-form textarea { min-width: 0; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 13px 14px; color: var(--ink); font: inherit; }
+.contact-form input, .contact-form textarea { min-width: 0; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 13px 14px; color: var(--ink); font: inherit; font-size: 16px; }
 .contact-form input::placeholder, .contact-form textarea::placeholder { color: var(--muted); }
 .contact-form textarea { resize: vertical; min-height: 135px; }
 .contact-form .button { margin-top: 22px; width: 100%; }
@@ -292,49 +293,99 @@ a { text-decoration: none; }
   .reveal { opacity: 1 !important; transform: none !important; }
 }
 
-/* Full-screen game shell. Only the native portal dialog scrolls. */
-.game-fullscreen { position: fixed; inset: 0; min-height: 100dvh; overflow: hidden; background: var(--swamp-fog); --swamp-fog: #65756a; --swamp-ink: #f3f7ef; --swamp-muted: #dde6da; --swamp-accent: #b9f0d5; }
-.dark .game-fullscreen { --swamp-fog: #1a2a29; --swamp-muted: #b9c8bd; --swamp-accent: #91d7ba; }
+/* Full-screen game shell. Only the native dialogs scroll: clip, because a hidden overflow can still be scrolled by code. */
+/* How far the HUD stays away from each edge, notch and home bar included; what they take from a dialog. */
+.game-fullscreen {
+  --top: max(26px, env(safe-area-inset-top) + 6px); --right: max(32px, env(safe-area-inset-right)); --bottom: max(18px, env(safe-area-inset-bottom)); --left: max(32px, env(safe-area-inset-left));
+  /* How tall the row of shortcuts is. It is always there, so whatever rises from below stops above it. */
+  --nav: 46px;
+  --safe-x: calc(env(safe-area-inset-left, 0px) + env(safe-area-inset-right, 0px)); --safe-y: calc(env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px));
+}
+.game-fullscreen dialog { inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.game-fullscreen { position: fixed; inset: 0; min-height: 100dvh; overflow: hidden; overflow: clip; background: var(--swamp-fog); --shade: #070d0a94; --corner: ellipse 600px 480px at 0 100px; --swamp-fog: #65756a; --swamp-ink: #f3f7ef; --swamp-muted: #dde6da; --swamp-accent: #b9f0d5; }
+.dark .game-fullscreen { --shade: #070d0a40; --swamp-fog: #1a2a29; --swamp-muted: #b9c8bd; --swamp-accent: #91d7ba; }
 .game-fullscreen[data-map="meadow"] { --swamp-fog: #6d7354; --swamp-ink: #fffdf2; --swamp-muted: #f3f0da; --swamp-accent: #ffe2a0; }
 .dark .game-fullscreen[data-map="meadow"] { --swamp-fog: #1b2638; --swamp-muted: #ccd5e2; --swamp-accent: #ffd98a; }
-.game-fullscreen[data-map="meadow"] .game-instructions { background: #17200f80; border-radius: 10px; padding: 6px 16px; }
-.game-fullscreen[data-map="meadow"] .world-objective, .game-fullscreen[data-map="meadow"] .world-header > div:first-child { text-shadow: 0 1px 3px #0c140ae6, 0 0 16px #0c140ab3; }
+.game-fullscreen[data-map="meadow"] .game-instructions { background: #17200fa6; border-radius: 10px; padding: 6px 16px; }
 .icon-button.map-switch { width: auto; gap: 8px; padding-inline: 13px; font-size: 12px; white-space: nowrap; }
-@media (max-width: 767px) { .icon-button.map-switch { padding: 0; } .map-switch span { display: none; } }
-@media (max-width: 380px) { .game-fullscreen .world-tools { gap: 4px; } .game-fullscreen .world-tools .icon-button { width: 33px; height: 33px; } }
+.icon-button.journal-button { position: relative; width: auto; gap: 8px; padding-inline: 13px; font-size: 12px; white-space: nowrap; }
+.journal-button-count { font-family: var(--font-jetbrains); color: var(--accent); }
+.journal-button-count i { font-style: normal; color: var(--muted); }
+@media (max-width: 767px), (max-height: 520px) {
+  .icon-button.map-switch, .icon-button.journal-button { padding: 0; }
+  .map-switch span, .journal-button-name, .journal-button-count i, .journal-button-count[data-empty="true"] { display: none; }
+  .journal-button-count { position: absolute; top: -5px; right: -5px; display: grid; place-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: var(--gold); color: #402a05; font-size: 11px; font-weight: 500; }
+}
 /* HUD text without a panel sits on the dark forest in both themes. */
-.game-fullscreen .world-header > div:first-child, .game-fullscreen .world-objective, .game-fullscreen .game-instructions, .game-fullscreen .world-loading { color: var(--swamp-ink); text-shadow: 0 1px 8px #08100cb0; }
+.game-fullscreen .world-header > div:first-child, .game-fullscreen .world-guide, .game-fullscreen .game-instructions, .game-fullscreen .world-loading { color: var(--swamp-ink); text-shadow: 0 1px 3px #0a120ce6, 0 0 16px #0a120cb3; }
 .game-fullscreen .world-header p, .game-fullscreen .world-objective p, .game-fullscreen .game-instructions { color: var(--swamp-muted); }
 .game-fullscreen .wordmark span, .game-fullscreen .world-objective > svg { color: var(--swamp-accent); }
+/* The vignette, and extra shade in the corner where text lies straight on the picture. While someone talks that text is gone. */
 .game-fullscreen::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 48%, transparent 45%, #070d0a80 115%); }
+.game-fullscreen::before { content: ""; position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(var(--corner), var(--shade), color-mix(in srgb, var(--shade) 78%, transparent) 40%, color-mix(in srgb, var(--shade) 24%, transparent) 76%, transparent); transition: opacity .2s; }
+.game-fullscreen:has(.hud-bubble)::before { opacity: 0; }
 .game-fullscreen .game-viewport { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; touch-action: none; }
 .game-fullscreen .game-viewport canvas { border-radius: 0; }
-.world-header { position: absolute; z-index: 2; top: max(26px, env(safe-area-inset-top)); left: 32px; right: 32px; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+/* The world comes into view once the visitor and whoever he meets first are there. */
+.game-fullscreen .game-viewport canvas { transition: opacity .6s; }
+.game-fullscreen[data-status="loading"] .game-viewport canvas { opacity: 0; transition: none; }
+/* A canvas that lost its context is a white sheet, and the message about it is white too. */
+.game-fullscreen[data-status="error"] .game-viewport canvas { visibility: hidden; }
+/* And without a world there is nothing to walk through either. */
+.game-fullscreen[data-status="error"] :is(.world-guide, .game-hint, .game-control-bar) { visibility: hidden; }
+.world-header { position: absolute; z-index: 2; top: var(--top); left: var(--left); right: var(--right); display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
 .world-header h1 { line-height: 1.1; }
 .world-header p { font-family: var(--font-jetbrains); font-size: 10px; color: var(--muted); margin-top: 8px; }
 .world-tools { display: flex; gap: 8px; pointer-events: auto; }
-.world-objective { position: absolute; z-index: 2; left: 32px; top: 112px; display: flex; align-items: flex-start; gap: 12px; max-width: 275px; pointer-events: none; }
+.world-guide { position: absolute; z-index: 2; left: var(--left); top: calc(var(--top) + 86px); display: grid; gap: 20px; max-width: 275px; pointer-events: none; transition: opacity .2s; }
+.world-objective { display: flex; align-items: flex-start; gap: 12px; }
 .world-objective > svg { color: var(--accent); flex-shrink: 0; margin-top: 2px; }
 .world-objective strong { font-size: 13px; font-weight: 500; }
 .world-objective p { font-size: 11px; color: var(--muted); line-height: 1.7; margin-top: 6px; }
 .world-portal-labels { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+/* On the picture a focus ring would get lost, so these buttons wear it inside. */
+.game-fullscreen :is(.world-tools, .world-portal-labels, .world-loading, .game-control-bar) button:focus-visible { outline-offset: -4px; }
+.game-action-buttons button:last-child:focus-visible { outline-color: var(--accent-ink); }
+/* Inert: someone is talking, or the label has no room (see label-room.ts). Over: it would cover the visitor (see station-labels.ts). */
+.world-portal-labels, .world-portal-labels button { transition: opacity .18s; }
+.world-portal-labels[inert], .world-portal-labels button:is([inert], [data-over="true"]) { opacity: 0; }
+/* The world writes visibility inline. A label without room is gone for it too, so a speech bubble may take the place. */
+.world-portal-labels button:is([inert], [data-over="true"]) { visibility: hidden !important; transition: opacity .18s, visibility .18s; }
 .world-portal-labels button { visibility: hidden; position: absolute; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); border-radius: 8px; font-size: 12px; white-space: nowrap; pointer-events: auto; }
 .world-portal-labels button span { font-family: var(--font-jetbrains); font-size: 10px; color: var(--accent); }
 .world-portal-labels button:hover { background: var(--accent-soft); border-color: var(--accent); }
-.world-loading { position: absolute; inset: 20% 15% 25%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 25px; padding: 30px; color: var(--ink-soft); font-size: 14px; text-align: center; }
-.world-bottom { position: absolute; z-index: 2; bottom: max(18px, env(safe-area-inset-bottom)); left: 32px; right: 32px; pointer-events: none; }
+@media (pointer: coarse) { .world-portal-labels button::after { content: ""; position: absolute; inset: -5px 0; } }
+.world-loading { position: absolute; z-index: 1; inset: 20% 15% 25%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 25px; padding: 30px; color: var(--ink-soft); font-size: 14px; text-align: center; }
+.world-bottom { position: absolute; z-index: 2; bottom: var(--bottom); left: var(--left); right: var(--right); pointer-events: none; }
+/* While someone talks the walking controls step aside. The way to the portfolio stays where it is, clear of the panel's shadow. */
+.world-bottom[data-away="true"] { z-index: 4; }
+.world-bottom :is(.game-hint, .game-dpad, .game-instructions, .game-action-buttons) { transition: opacity .2s, visibility .2s, transform .2s; }
+.world-bottom[data-away="true"] :is(.game-hint, .game-dpad, .game-instructions, .game-action-buttons) { visibility: hidden; opacity: 0; transform: translateY(12px); }
+/* Whoever has walked about for a while knows the keys. A pause shows them again. */
+.game-exhibit[data-paused="false"] .game-viewport[data-practised] ~ .world-bottom .game-instructions { opacity: 0; transition-duration: 1.2s; }
+/* Something bites, and there is about a second to react. */
+.game-viewport[data-bobber="bite"] ~ .world-bottom .game-hint, .game-viewport[data-bobber="bite"] ~ .world-bottom .game-action-buttons button:last-child { border-color: var(--gold); background: var(--gold); color: #402a05; font-weight: 600; transition: none; }
 .world-bottom .game-hint { text-align: center; padding: 8px 14px; width: fit-content; max-width: 100%; margin: 0 auto 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
 .world-bottom .game-control-bar { margin-top: 0; align-items: end; }
 .world-bottom .game-dpad, .world-bottom .game-action-buttons { pointer-events: auto; }
 .world-bottom .game-dpad { grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(2, 38px); gap: 5px; }
 .world-bottom .game-instructions { text-align: center; margin: 0 15px; line-height: 1.9; }
+.world-bottom .game-instructions kbd { margin-right: 3px; }
 .world-bottom .game-action-buttons button { min-height: 46px; padding: 12px 16px; font-size: 12px; }
-.world-shortcuts { display: flex; justify-content: center; gap: 6px; margin: 15px auto 0; width: fit-content; padding: 5px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); pointer-events: auto; }
-.world-shortcuts button { font-size: 12px; padding: 8px 18px; color: var(--ink-soft); border-radius: 8px; }
-.world-shortcuts button:hover { color: var(--accent); background: var(--accent-soft); }
-.game-fullscreen .game-pause-label { z-index: 2; }
+.world-shortcuts { display: flex; justify-content: center; gap: 6px; margin: 15px auto 0; width: fit-content; min-height: var(--nav); padding: 5px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); pointer-events: auto; }
+.world-shortcuts a { display: flex; align-items: center; font-size: 12px; padding: 8px 18px; color: var(--ink-soft); border-radius: 8px; }
+.world-shortcuts a:hover { color: var(--accent); background: var(--accent-soft); }
+.game-fullscreen .world-loading .button { background: var(--surface); color: var(--ink); text-shadow: none; }
+.game-fullscreen .game-pause-label { z-index: 2; text-align: center; }
+/* Paused while someone talks: the middle belongs to them, so say it above the panel. */
+.game-fullscreen:has(.hud-bubble) .game-pause-label { z-index: 3; top: max(24%, calc(var(--top) + 46px)); }
+.game-pause-label span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.game-pause-label kbd { font-family: var(--font-jetbrains); font-size: 10.5px; }
+/* A touch screen has no keys to speak of. */
+@media (hover: none) and (pointer: coarse) { .world-bottom .game-instructions, .game-action-buttons kbd, .portal-modal-footer kbd { display: none; } }
+.game-fullscreen:has(.game-pause-label) .world-bubbles { opacity: 0; }
 
-.portal-modal { margin: auto; padding: 0; width: min(1360px, calc(100vw - 64px)); max-width: none; height: min(820px, calc(100dvh - 64px)); max-height: calc(100dvh - 64px); overflow: hidden; background: var(--page); color: var(--ink); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 30px 100px #07150c55; overscroll-behavior: contain; }
+.portal-modal { margin: auto; padding: 0; width: min(1360px, calc(100vw - var(--safe-x) - 64px)); max-width: none; height: min(820px, calc(100dvh - var(--safe-y) - 64px)); max-height: calc(100dvh - var(--safe-y) - 64px); overflow: hidden; background: var(--page); color: var(--ink); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 30px 100px #07150c55; overscroll-behavior: contain; }
 .portal-modal::backdrop { background: #07150ca8; backdrop-filter: blur(7px); }
 .portal-modal[open] { display: flex; flex-direction: column; }
 .portal-modal-header { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 20px 28px; border-bottom: 1px solid var(--border); background: var(--surface); gap: 15px; }
@@ -343,7 +394,8 @@ a { text-decoration: none; }
 .portal-modal-content { overflow-y: auto; overflow-x: hidden; min-height: 0; min-width: 0; overscroll-behavior: contain; }
 .interaction-portrait { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); background: radial-gradient(ellipse at 50% 42%, var(--accent-soft), var(--page-elevated) 75%); }
 .interaction-portrait-stage { position: relative; flex: 1; min-height: 0; }
-.interaction-portrait-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.interaction-portrait-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .4s; }
+.interaction-portrait-stage[data-preview="ready"] canvas { opacity: 1; }
 .portrait-loading, .portrait-fallback { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; color: var(--muted); font-size: 12px; text-align: center; }
 .portrait-fallback, [data-preview="ready"] .portrait-loading, [data-preview="error"] .portrait-loading { display: none; }
 [data-preview="error"] .portrait-fallback { display: grid; }
@@ -369,32 +421,39 @@ a { text-decoration: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* So that a slow line does not look like a standstill. */
+  .game-loading-island { animation: island-drift 2.6s ease-in-out infinite; }
+  @keyframes island-drift { 50% { translate: 0 -10px; } }
   .portal-modal[open] { animation: portal-open .24s ease-out; }
   @keyframes portal-open { from { opacity: 0; transform: translateY(16px) scale(.98); } to { opacity: 1; transform: none; } }
 }
 @media (max-width: 767px) {
-  .world-header { top: max(18px, env(safe-area-inset-top)); left: 18px; right: 18px; }
-  .world-tools { gap: 6px; }
-  .world-tools .icon-button { width: 36px; height: 36px; }
-  .world-objective { top: 85px; left: 18px; max-width: 250px; }
+  .game-fullscreen { --corner: ellipse 400px 210px at 38% 150px; --nav: 52px; --top: max(18px, env(safe-area-inset-top) + 6px); --right: max(16px, env(safe-area-inset-right)); --bottom: max(12px, env(safe-area-inset-bottom)); --left: max(16px, env(safe-area-inset-left)); }
+  /* Two rows of three: room for a thumb, and for the name beside them. */
+  .world-tools { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; }
+  .world-tools .icon-button { width: 44px; height: 44px; }
+  /* The guide is as wide as the picture here, so a glowing portal can stand right behind it. */
+  .dark .game-fullscreen { --shade: #070d0a8c; }
+  .world-guide { top: calc(var(--top) + 104px); right: var(--right); max-width: 330px; }
   .world-objective strong { font-size: 12px; }
-  .world-objective p { font-size: 10px; margin-top: 3px; }
-  .world-bottom { left: 16px; right: 16px; bottom: max(12px, env(safe-area-inset-bottom)); }
+  .world-objective p { font-size: 11px; margin-top: 3px; }
   .world-bottom .game-instructions { display: none; }
-  .world-bottom .game-hint { font-size: 10px; }
-  .world-bottom .game-dpad { grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(2, 38px); }
+  .world-bottom .game-hint { font-size: 11px; }
+  .world-bottom .game-dpad { grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(2, 40px); }
   .world-bottom .game-action-buttons { gap: 6px; }
   .world-bottom .game-action-buttons button { padding: 10px 12px; font-size: 11px; }
   .world-shortcuts { gap: 0; width: 100%; justify-content: space-around; margin-top: 10px; }
-  .world-shortcuts button { padding: 9px 12px; font-size: 11px; }
+  .world-shortcuts a { min-height: 40px; padding: 9px 12px; font-size: 11px; }
   .world-portal-labels button { font-size: 10px; gap: 6px; padding: 8px 9px; }
-  .world-portal-labels button span { font-size: 8px; }
+  .world-portal-labels button span { font-size: 9px; }
   .world-portal-labels button span:last-child { display: none; }
-  .portal-modal { width: calc(100vw - 20px); max-height: calc(100dvh - 24px); border-radius: 12px; }
+  .portal-modal { width: calc(100vw - var(--safe-x) - 20px); max-height: calc(100dvh - var(--safe-y) - 24px); border-radius: 12px; }
   .portal-modal-body { display: flex; flex-direction: column; overflow-y: auto; }
   .portal-modal-content { overflow: visible; flex-shrink: 0; }
   .interaction-portrait { order: -1; flex: 0 0 170px; flex-direction: row; border-left: 0; border-bottom: 1px solid var(--border); }
   .interaction-portrait-stage { flex: 0 0 43%; }
+  /* Grass runs out softly before the words begin. */
+  .interaction-portrait-stage canvas { mask-image: linear-gradient(to left, transparent, #000 38px); }
   .interaction-portrait-caption { flex: 1; align-self: center; padding: 16px 18px 16px 0; text-align: left; }
   .interaction-portrait-caption h3 { font-size: 19px; }
   .interaction-portrait-caption p { margin: 8px 0 0; font-size: 12px; }
@@ -407,11 +466,40 @@ a { text-decoration: none; }
   .portal-modal-footer > span { display: none; }
   .portal-modal-footer .text-link { margin-left: auto; }
 }
+@media (max-width: 380px) {
+  .game-fullscreen .wordmark { font-size: 22px; }
+  .world-tools { grid-template-columns: repeat(3, 40px); }
+  .world-tools .icon-button { width: 40px; height: 40px; }
+  .world-guide { top: calc(var(--top) + 96px); }
+}
 @media (max-height: 520px) and (min-width: 600px) {
+  .game-fullscreen { --nav: 48px; --bottom: max(12px, env(safe-area-inset-bottom)); }
+  .world-tools { grid-template-columns: repeat(6, 40px); gap: 6px; }
+  .world-tools .icon-button { width: 40px; height: 40px; }
   .world-objective { display: none; }
+  .world-guide { top: calc(var(--top) + 66px); }
+  .world-portal-labels button { font-size: 11px; gap: 7px; padding: 7px 10px; }
+  .world-portal-labels button span { font-size: 9px; }
+  .world-portal-labels button span:last-child { display: none; }
+  /* One low row: hint and shortcuts stand between the pad and the buttons, the world keeps the rest. */
+  .world-bottom { display: grid; grid-template: "pad hint act" auto "pad nav act" auto / auto 1fr auto; align-items: end; gap: 7px 14px; }
+  .world-bottom .game-control-bar { display: contents; }
   .world-bottom .game-instructions { display: none; }
-  .world-bottom .game-hint { margin-bottom: 4px; font-size: 10px; }
-  .world-bottom .game-dpad { grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(2, 30px); }
-  .world-shortcuts { margin-top: 4px; }
-  .world-shortcuts button { padding-block: 5px; }
+  .world-bottom .game-hint { grid-area: hint; margin-bottom: 0; font-size: 11px; }
+  .world-bottom .game-dpad { grid-area: pad; grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(2, 40px); }
+  .world-bottom .game-action-buttons { grid-area: act; }
+  .world-shortcuts { grid-area: nav; gap: 0; width: fit-content; margin: 0 auto; padding: 3px; }
+  .world-shortcuts a { min-height: 40px; padding: 5px 16px; }
+  /* An open section needs every row it can get: its title takes one, and the cross alone leads back. */
+  .portal-modal { width: calc(100vw - var(--safe-x) - 20px); height: calc(100dvh - var(--safe-y) - 16px); max-height: none; border-radius: 12px; }
+  .portal-modal-header { padding: 5px 8px 5px 20px; }
+  .portal-modal-header > div { display: flex; align-items: baseline; gap: 12px; }
+  .portal-modal-header h2 { order: -1; margin-top: 0; font-size: 20px; }
+  .portal-modal-footer { display: none; }
+  .portal-modal-content .page-container { width: calc(100% - 40px); }
+  .portal-modal-content .section { padding-block: 22px; }
+  .interaction-portrait { flex-basis: 130px; }
+  .interaction-portrait-caption { padding: 4px 14px 14px; }
+  .interaction-portrait-caption h3 { font-size: 17px; }
+  .interaction-portrait-caption p { margin-top: 4px; font-size: 11.5px; line-height: 1.5; }
 }

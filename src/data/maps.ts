@@ -9,7 +9,7 @@ export const mapInfo = {
     hint: "Ikuti jalan setapak dan lentera untuk menemukan gerbang.",
     statueHint: "Patung Wildan. Tekan E atau Interaksi untuk membaca tentang saya.",
     statue: { name: "Altar Wildan", label: "ALTAR" },
-    guide: { name: "Penjaga Rawa", description: "Punya ide proyek? Ia tahu jalannya." },
+    guide: { name: "Penjaga Rawa", label: "PENJAGA", description: "Punya ide proyek? Ia tahu jalannya." },
   },
   meadow: {
     name: "Padang Ksatria",
@@ -18,7 +18,7 @@ export const mapInfo = {
     hint: "Ikuti jalan setapak dan panji merah untuk menemukan gerbang.",
     statueHint: "Ksatria yang beristirahat. Tekan E atau Interaksi untuk membaca tentang saya.",
     statue: { name: "Ksatria Wildan", label: "KSATRIA" },
-    guide: { name: "Kapten Padang", description: "Punya ide proyek? Ia siap berangkat." },
+    guide: { name: "Kapten Padang", label: "KAPTEN", description: "Punya ide proyek? Ia siap berangkat." },
   },
 } as const;
 

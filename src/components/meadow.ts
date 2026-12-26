@@ -1,5 +1,11 @@
 import * as THREE from "three";
-import { createTreeMaterial, limb, merge, paint, seeded, v, type LandOptions, type Obstacle, type Point } from "@/components/world-kit";
+import { campFloor } from "@/components/meadow-camp";
+import { flower, grassClump, lightFromAbove, wildflowers } from "@/components/meadow-flora";
+import { moundAt } from "@/components/mound";
+import { softMaterial } from "@/components/quests/shapes";
+import { leaning, oldShield, oldSword, shieldAt } from "@/components/relics";
+import { createThicket, swaying } from "@/components/thicket";
+import { limb, merge, paint, seeded, tread, trodden, v, type LandOptions, type Obstacle, type Point } from "@/components/world-kit";
 
 const pond = { x: -12.5, z: 10.5, rx: 4.6, rz: 3.2 };
 const waterLevel = -.12;
@@ -26,7 +32,7 @@ function heightAt(x: number, z: number) {
   return THREE.MathUtils.lerp(hills, farCastle.y, plateau);
 }
 
-/** The squire fishes from the eastern bank. */
+/** The angler sits on the eastern bank. */
 export const anglerSpot = (() => {
   let x = pond.x;
   while (pondAt(x, pond.z) < .45) x += .05;
@@ -37,52 +43,6 @@ const noiseGLSL = `float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.
   float noise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
   float fbm(vec2 p) { float sum = 0.0; float gain = .5; for (int i = 0; i < 5; i++) { sum += gain * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; gain *= .5; } return sum; }`;
-
-/** One clump of tapered, curved blades with upward normals for soft, painterly light. */
-function grassClump(seed: number, blades: number, spread: number) {
-  const random = seeded(seed);
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const root = new THREE.Color("#59611f");
-  const middle = new THREE.Color("#8f9535");
-  const tip = new THREE.Color("#d8c963");
-  for (let i = 0; i < blades; i++) {
-    const a = random() * Math.PI * 2;
-    const facing = random() * Math.PI;
-    const x = Math.cos(a) * spread * Math.sqrt(random());
-    const z = Math.sin(a) * spread * Math.sqrt(random());
-    const h = .32 + random() * .34;
-    const lean = .06 + random() * .2;
-    const w = .022 + random() * .014;
-    const [cx, cz, lx, lz] = [Math.cos(facing) * w, Math.sin(facing) * w, Math.cos(a) * lean, Math.sin(a) * lean];
-    const mid = [x + lx * .3, h * .55, z + lz * .3];
-    const quad = [[x - cx, 0, z - cz], [x + cx, 0, z + cz], [mid[0] + cx * .8, mid[1], mid[2] + cz * .8], [mid[0] - cx * .8, mid[1], mid[2] - cz * .8], [x + lx, h, z + lz]];
-    for (const index of [0, 1, 2, 0, 2, 3, 3, 2, 4]) {
-      positions.push(...quad[index]);
-      const color = index < 2 ? root : index < 4 ? middle : tip;
-      colors.push(color.r, color.g, color.b);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(positions.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
-  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  return geometry;
-}
-
-function flower(petal: string, heart: string, petals: number, size: number, height: number, seed: number) {
-  const random = seeded(seed);
-  const parts: THREE.BufferGeometry[] = [paint(limb(v(0, 0, 0), v(.02, height, 0), .012, .008, 3), "#66752c", random)];
-  for (let i = 0; i < petals; i++) {
-    const leaf = new THREE.CircleGeometry(size * .48, 3).scale(.75, 1, 1).translate(0, size * .55, 0).rotateX(-Math.PI / 2 + .45).rotateY(i / petals * Math.PI * 2).translate(.02, height, 0);
-    parts.push(paint(leaf, petal, random));
-  }
-  parts.push(paint(new THREE.OctahedronGeometry(size * .28).translate(.02, height + .015, 0), heart, random));
-  const geometry = merge(parts);
-  const normal = geometry.attributes.normal;
-  for (let i = 0; i < normal.count; i++) normal.setXYZ(i, 0, 1, 0);
-  return geometry;
-}
 
 function oak(seed: number, leaves: string[], detail = 0) {
   const random = seeded(seed);
@@ -119,14 +79,14 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
   const uniforms = {
     time: { value: 0 },
     player: { value: new THREE.Vector3() },
-    focus: { value: new THREE.Vector3(0, 0, -17) },
+    partner: { value: new THREE.Vector3() },
     horizon: { value: fog.color },
     night: { value: 0 },
     pointScale: { value: 800 },
   };
   const curves = options.trails.map((points) => new THREE.CatmullRomCurve3(points.map(({ x, z }) => v(x, 0, z))));
   const trailPoints = curves.flatMap((curve) => curve.getSpacedPoints(Math.ceil(curve.getLength() / .4)));
-  const trailDistance = (x: number, z: number) => trailPoints.reduce((nearest, point) => Math.min(nearest, Math.hypot(x - point.x, z - point.z)), Infinity);
+  const trailDistance = (x: number, z: number) => Math.sqrt(trailPoints.reduce((nearest, point) => Math.min(nearest, (x - point.x) ** 2 + (z - point.z) ** 2), Infinity));
   const inClearing = (x: number, z: number, extra = 0) => options.clearings.some((spot) => Math.hypot(x - spot.x, z - spot.z) < spot.r + extra);
   const canWalk = (x: number, z: number) => edgeAt(x, z) > .75 && pondAt(x, z) > .35;
 
@@ -148,7 +108,7 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
         vec3 day = mix(storm, cream, cloud * .82);
         vec3 dusk = mix(vec3(.012, .025, .06), vec3(.07, .095, .15), cloud * .8);
         vec2 grid = vec2(angle, d.y) * 90.0;
-        float star = step(.985, hash(floor(grid))) * smoothstep(.35, .0, length(fract(grid) - .5)) * (1.0 - cloud);
+        float star = step(.985, hash(floor(grid))) * (1.0 - smoothstep(0.0, .35, length(fract(grid) - .5))) * (1.0 - cloud);
         vec3 moonAt = normalize(vec3(-.16, .1, -1.0));
         float moon = smoothstep(.9991, .9994, dot(d, moonAt));
         dusk += star * .8 + moon * vec3(.95, .93, .8) + pow(max(dot(d, moonAt), 0.0), 220.0) * vec3(.16, .18, .2);
@@ -180,7 +140,7 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
     const patch = .5 + .5 * Math.sin(x * .23 + Math.sin(z * .19) * 2) * Math.cos(z * .21 + Math.sin(x * .13));
     mixed.copy(lush).lerp(gold, patch);
     if (edgeAt(x, z) > -1) {
-      mixed.lerp(soil, (1 - THREE.MathUtils.smoothstep(trailDistance(x, z), .4, 1.2)) * .9);
+      mixed.lerp(soil, Math.max(1 - THREE.MathUtils.smoothstep(trailDistance(x, z), .4, 1.2), trodden(campFloor, x, z)) * .9);
       mixed.lerp(mud, 1 - THREE.MathUtils.smoothstep(pondAt(x, z), .1, 1));
     }
     mixed.multiplyScalar(.9 + random() * .2);
@@ -190,6 +150,8 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
   terrain.computeVertexNormals();
   const ground = new THREE.Mesh(terrain, keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })));
   ground.receiveShadow = true;
+  // Before the light that lies on it, see quests/shine.ts.
+  ground.renderOrder = -2;
   group.add(ground);
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(pond.rx * 2.6, pond.rz * 2.8).rotateX(-Math.PI / 2), keep(new THREE.ShaderMaterial({
@@ -207,45 +169,51 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
   water.position.set(pond.x, waterLevel, pond.z);
   group.add(water);
 
-  // Grass and flowers bend in travelling gusts and part around the player.
+  // Grass and flowers bend in travelling gusts, and part around the player and whoever a close-up shows beside him.
   const plantMaterial = keep(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   plantMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.windTime = uniforms.time;
     shader.uniforms.walker = uniforms.player;
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float windTime; uniform vec3 walker;").replace("#include <project_vertex>", `
+    shader.uniforms.partner = uniforms.partner;
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float windTime; uniform vec3 walker; uniform vec3 partner;").replace("#include <project_vertex>", `
       vec4 mvPosition = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
       vec2 base = instanceMatrix[3].xz;
       float tall = position.y * length(instanceMatrix[1].xyz);
       float gust = sin(windTime * 1.5 - base.x * .32 + base.y * .18) + .45 * sin(windTime * 3.1 - base.x * .9 + base.y * .5);
       mvPosition.xz += vec2(.34, -.08) * (gust * .5 + .55) * tall * tall;
       vec2 away = base - walker.xz;
+      vec2 beside = base - partner.xz;
+      if (dot(beside, beside) < dot(away, away)) away = beside;
       float push = max(0.0, 1.0 - length(away) / .95) * step(walker.y, .5);
       mvPosition.xz += normalize(away + .001) * push * tall * .9;
       mvPosition.y -= push * tall * .55;
       mvPosition = viewMatrix * mvPosition;
       gl_Position = projectionMatrix * mvPosition;`);
-    // Keep the upward normals on both faces, otherwise half of every clump turns black.
-    shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;");
+    lightFromAbove(shader);
   };
   const solidMaterial = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, flatShading: true, side: THREE.DoubleSide }));
-  const treeMaterial = keep(createTreeMaterial(uniforms));
+  const thicket = createThicket(uniforms.time);
+  const treeMaterial = keep(thicket.material(swaying, { flatShading: true }));
 
   type Placement = Point & { scale: number; y?: number; turn?: number; tilt?: number; tint?: THREE.Color; stretch?: number };
   const dummy = new THREE.Object3D();
+  const plain = new THREE.Color("#ffffff");
   function plant(geometry: THREE.BufferGeometry, material: THREE.Material, places: Placement[], castShadow = false) {
     const instances = new THREE.InstancedMesh(geometry, material, places.length);
     places.forEach((place, index) => {
-      dummy.position.set(place.x, place.y ?? heightAt(place.x, place.z), place.z);
+      dummy.position.set(place.x, place.y ?? heightAt(place.x, place.z) + moundAt(place.x, place.z), place.z);
       dummy.rotation.set(place.tilt ?? 0, place.turn ?? random() * Math.PI * 2, 0, "YXZ");
       dummy.scale.set(place.scale, place.scale * (place.stretch ?? .85 + random() * .35), place.scale);
       dummy.updateMatrix();
       instances.setMatrixAt(index, dummy.matrix);
-      if (place.tint) instances.setColorAt(index, place.tint);
+      // All of the plants or none: a material that serves tinted and plain meshes looks up its shader anew at every change.
+      if (material === plantMaterial) instances.setColorAt(index, place.tint ?? plain);
     });
     instances.castShadow = castShadow;
     instances.receiveShadow = true;
     instances.frustumCulled = false;
     group.add(instances);
+    return instances;
   }
   function scatter(count: number, width: number, depth: number, accept: (x: number, z: number) => boolean, scale: () => number) {
     const places: Placement[] = [];
@@ -265,14 +233,11 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
     clump.tint = tints[Math.min(4, Math.floor(patch * 3 + random() * 2))];
   }
   grass.forEach((clump) => { if (edgeAt(clump.x, clump.z) < .6) clump.scale *= 1.55; });
+  tread(grass, campFloor);
   [0, 1, 2].forEach((part) => plant(grassClump(part + 4, 11, .42), plantMaterial, grass.filter((_, i) => i % 3 === part)));
 
   // Flowers gather in drifts, with a few strays in between.
-  const kinds: [string, string, number, number, number][] = [
-    ["#ff8a1f", "#7a3c12", 7, .15, .46], ["#ffd02e", "#b5701a", 6, .12, .36], ["#e0301e", "#2a1612", 5, .15, .5],
-    ["#f7f1dd", "#e0a526", 8, .12, .34], ["#e8488f", "#f3c14a", 6, .13, .44], ["#8f62c9", "#f1cf5c", 5, .11, .4],
-  ];
-  kinds.forEach(([petal, heart, petals, size, height], kind) => {
+  wildflowers.forEach(([petal, heart, petals, size, height], kind) => {
     const drift = (x: number, z: number) => Math.sin(x * .55 + kind * 2.1) * Math.cos(z * .6 - kind * 1.3) + Math.sin((x + z) * .23 + kind);
     const places = scatter(Math.round([1050, 1300, 620, 900, 480, 420][kind] * density), 64, 50, (x, z) => edgeAt(x, z) > -5 && openGround(x, z) && (drift(x, z) > .55 || random() < .06), () => .8 + random() * .6);
     // The fallen knight rests in the thickest flowers.
@@ -283,7 +248,7 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
       const z = Math.sin(a) * reach;
       if (trailDistance(x, z) > .5 || reach < 2) places.push({ x, z, scale: .6 + random() * .35 + Math.max(0, reach - 2) * .3 });
     }
-    plant(flower(petal, heart, petals, size, height, kind + 20), plantMaterial, places);
+    plant(flower(petal, heart, petals, size, height, kind + 20), plantMaterial, tread(places, campFloor));
   });
 
   // The border: a broken dry-stone wall woven with flowering hedges, then trees on the hills.
@@ -308,7 +273,7 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
   plant(paint(new THREE.DodecahedronGeometry(.24, 0).scale(1.25, .62, 1), "#8c8770", random), solidMaterial, stones, true);
   const bush = merge([...[[0, .3, 0, .62], [.5, .22, .1, .45], [-.45, .25, .15, .48], [.05, .25, -.4, .46]].map(([x, y, z, r], i) => paint(new THREE.IcosahedronGeometry(r, 0).scale(1, .85, 1).translate(x, y, z), i % 2 ? "#5d6b2c" : "#4d5d2a", random)),
     ...Array.from({ length: 16 }, (_, i) => { const a = i * 2.4; return paint(new THREE.OctahedronGeometry(.06).translate(Math.cos(a) * (.4 + random() * .25), .45 + random() * .3, Math.sin(a) * (.35 + random() * .2)), i % 3 ? "#f3e6c8" : "#e86f8e", random); })]);
-  plant(bush, treeMaterial, hedges);
+  thicket.add(plant(bush, treeMaterial, hedges), { from: 0, to: .9, wide: .9 });
 
   const grown: Placement[] = [];
   const inner: Placement[] = [];
@@ -330,13 +295,14 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
     if (inside) { inner.push(place); obstacles.push({ x, z, r: .6 }); } else outer.push(place);
   }
   const green = ["#62702f", "#76802f", "#54652d"];
-  plant(oak(1, green, 1), treeMaterial, inner, true);
-  plant(oak(2, ["#8f8433", "#a5882f", "#74752e"]), treeMaterial, outer.filter((_, i) => i % 3 === 0));
-  plant(oak(3, green), treeMaterial, outer.filter((_, i) => i % 3 === 1));
-  plant(poplar(4), treeMaterial, outer.filter((_, i) => i % 3 === 2));
+  const crown = { from: 1.8, to: 4.8, wide: 2.1, dense: true };
+  thicket.add(plant(oak(1, green, 1), treeMaterial, inner, true), { ...crown, solid: true });
+  thicket.add(plant(oak(2, ["#8f8433", "#a5882f", "#74752e"]), treeMaterial, outer.filter((_, i) => i % 3 === 0)), crown);
+  thicket.add(plant(oak(3, green), treeMaterial, outer.filter((_, i) => i % 3 === 1)), crown);
+  thicket.add(plant(poplar(4), treeMaterial, outer.filter((_, i) => i % 3 === 2)), { from: .8, to: 5.6, wide: .8, dense: true });
 
   const boulders = scatter(34, 56, 42, (x, z) => edgeAt(x, z) > 1.5 && pondAt(x, z) > .6 && trailDistance(x, z) > 1.4 && !inClearing(x, z), () => .4 + random() * .9);
-  boulders.filter(({ scale }) => scale > .75).forEach(({ x, z, scale }) => obstacles.push({ x, z, r: scale * .5 }));
+  boulders.filter(({ scale }) => scale > .75).forEach(({ x, z, scale }) => obstacles.push({ x, z, r: scale * .5, low: true }));
   plant(paint(new THREE.DodecahedronGeometry(.5, 0).scale(1.15, .75, 1), "#8a866c", random), solidMaterial, boulders, true);
 
   const slabs: Placement[] = [];
@@ -347,55 +313,47 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
       slabs.push({ x: point.x + (random() - .5) * .5, z: point.z + (random() - .5) * .5, y: 0, scale: .7 + random() * .4, stretch: 1 });
     }
   }
-  plant(paint(new THREE.CylinderGeometry(.36, .4, .05, 6), "#a39a7a", random), solidMaterial, slabs);
+  plant(paint(new THREE.CylinderGeometry(.36, .4, .05, 6), "#a39a7a", random), solidMaterial, slabs).renderOrder = -2;
 
-  // Relics of an old battle: swords left standing, with a shield here and there.
+  // Relics of an old battle: swords left standing, and a shield leaning on some of them.
   const relics = scatter(26, 48, 36, (x, z) => edgeAt(x, z) > 2 && pondAt(x, z) > 1 && trailDistance(x, z) > 1.1 && trailDistance(x, z) < 6 && !inClearing(x, z), () => .9 + random() * .3)
-    .map((place) => ({ ...place, tilt: (random() - .5) * .5, stretch: 1 }));
-  const sword = merge([
-    paint(new THREE.BoxGeometry(.075, .95, .02).translate(0, .42, 0), "#a9b0ae", random),
-    paint(new THREE.BoxGeometry(.34, .05, .06).translate(0, .92, 0), "#9a7b3c", random),
-    paint(new THREE.CylinderGeometry(.022, .022, .24, 5).translate(0, 1.06, 0), "#4a3022", random),
-    paint(new THREE.OctahedronGeometry(.05).translate(0, 1.2, 0), "#b08d4a", random),
-  ]);
-  plant(sword, solidMaterial, relics, true);
-  const shield = merge([
-    paint(new THREE.CylinderGeometry(.3, .3, .05, 12).rotateX(Math.PI / 2).translate(0, .22, .12), "#7c2f28", random),
-    paint(new THREE.TorusGeometry(.3, .028, 4, 14).translate(0, .22, .14), "#b08d4a", random),
-    paint(new THREE.SphereGeometry(.07, 6, 4).translate(0, .22, .16), "#b08d4a", random),
-  ]).rotateX(-.45) as THREE.BufferGeometry;
-  plant(shield, solidMaterial, relics.filter((_, i) => i % 3 === 0).map((place) => ({ ...place, x: place.x + .25, tilt: 0 })), true);
+    .map((place) => ({ ...place, tilt: (random() - .5) * .5, turn: (random() - .5) * 2.4, stretch: 1 }));
+  const worn = keep(softMaterial(.55));
+  plant(oldSword(), worn, relics, true);
+  plant(oldShield(), worn, relics.filter((_, i) => i % 3 === 0).map((place) => {
+    const { x, z } = shieldAt(place.turn, place.scale);
+    return { ...place, x: place.x + x, z: place.z + z, tilt: -leaning(place.tilt) };
+  }), true);
 
   // Pennants mark the trails, so every gate can be found across the open field.
-  const banners: Point[] = [];
+  const marks: Point[] = [];
+  const bannerTurn = -.35;
   curves.forEach((curve, index) => {
     const length = curve.getLength();
     for (let at = 4; at < length - 2.2; at += 5.2) {
       const point = curve.getPointAt(at / length);
       const tangent = curve.getTangentAt(at / length);
-      const side = (banners.length + index) % 2 ? 1.2 : -1.2;
+      const side = (marks.length + index) % 2 ? 1.2 : -1.2;
       const spot = { x: point.x - tangent.z * side, z: point.z + tangent.x * side };
-      if (trailDistance(spot.x, spot.z) > .9 && pondAt(spot.x, spot.z) > .6) banners.push(spot);
+      if (trailDistance(spot.x, spot.z) > .9 && pondAt(spot.x, spot.z) > .6) marks.push(spot);
     }
   });
+  // None of them hangs right before the resting knight, as the camera sees him.
+  const banners = marks.filter(({ x, z }) => { const along = x * .41 + z * .91; return along < 0 || along > 7 || Math.abs(x * .91 - z * .41) > 1.3; });
   obstacles.push(...banners.map((spot) => ({ ...spot, r: .25 })));
   plant(merge([
     paint(new THREE.CylinderGeometry(.03, .045, 2.5, 6).translate(0, 1.2, 0), "#5c452c", random),
     paint(new THREE.ConeGeometry(.055, .2, 6).translate(0, 2.55, 0), "#c9a14f", random),
     paint(new THREE.CylinderGeometry(.015, .015, .62, 5).rotateZ(Math.PI / 2).translate(.3, 2.32, 0), "#5c452c", random),
-  ]), solidMaterial, banners.map((spot) => ({ ...spot, scale: 1, stretch: 1, turn: -.35 })), true);
-  const clothMaterial = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
-  clothMaterial.onBeforeCompile = (shader) => {
-    shader.uniforms.windTime = uniforms.time;
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float windTime;").replace("#include <begin_vertex>", `#include <begin_vertex>
-      float hang = 2.32 - position.y;
-      transformed.z += sin(windTime * 3.0 + hang * 4.0 + instanceMatrix[3].x) * hang * .16;`);
-  };
+  ]), solidMaterial, banners.map((spot) => ({ ...spot, scale: 1, stretch: 1, turn: bannerTurn })), true);
+  const clothMaterial = keep(thicket.material(`
+    float hang = 2.32 - position.y;
+    transformed.z += sin(windTime * 3.0 + hang * 4.0 + instanceMatrix[3].x) * hang * .16;`));
   const cloth = new THREE.PlaneGeometry(.52, 1.05, 4, 8).translate(.32, 1.79, 0);
   const clothPosition = cloth.attributes.position;
   // Swallowtail hem.
   for (let i = 0; i < clothPosition.count; i++) if (clothPosition.getY(i) < 1.3) clothPosition.setY(i, clothPosition.getY(i) + (1 - Math.abs(clothPosition.getX(i) - .32) / .26) * .26);
-  plant(paint(cloth, "#9c2f2a", () => .5), clothMaterial, banners.map((spot) => ({ ...spot, scale: 1, stretch: 1, turn: -.35 })), true);
+  thicket.add(plant(paint(cloth, "#9c2f2a", () => .5), clothMaterial, banners.map((spot) => ({ ...spot, scale: 1, stretch: 1, turn: bannerTurn })), true), { from: 1.2, to: 2.35, wide: .6 });
 
   // Drifting petals by day, fireflies by night, always around the player.
   const moteCount = Math.round(190 * density);
@@ -433,7 +391,11 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
 
   return {
     obstacles,
+    posts: banners,
+    curtains: banners.map(({ x, z }) => ({ x: x + Math.cos(bannerTurn) * .32, z: z - Math.sin(bannerTurn) * .32, r: .36 })),
     canWalk,
+    /** Distance to the pond, for how loud it is. */
+    shore: pondAt,
     setView(distance: number, pixelHeight: number, fov: number) {
       fog.near = distance * 1.5;
       fog.far = Math.min(distance * 7, 165);
@@ -443,10 +405,12 @@ export function createMeadow(scene: THREE.Scene, options: LandOptions) {
       fog.color.set(night ? "#26344a" : "#a3a67c");
       uniforms.night.value = night ? 1 : 0;
     },
-    update(time: number, player: THREE.Vector3, camera: THREE.Camera) {
+    update(time: number, player: THREE.Vector3, camera: THREE.Camera, other: THREE.Vector3, dt: number) {
       uniforms.time.value = time;
       uniforms.player.value.copy(player);
-      uniforms.focus.value.set(player.x, player.y + .9, player.z).applyMatrix4(camera.matrixWorldInverse);
+      // Eased, so that the grass does not jump apart when a talk begins.
+      uniforms.partner.value.lerp(other, dt ? Math.min(1, dt * 8) : 1);
+      thicket.update(camera, [player, other], dt);
       sky.position.copy(camera.position);
     },
     dispose() {

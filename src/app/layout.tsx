@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Outfit, Syne } from "next/font/google";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import "./globals.css";
@@ -32,6 +32,9 @@ export const metadata: Metadata = {
     type: "website",
   },
 };
+
+/** The world reaches under the notch. The HUD keeps clear of it by itself, see .game-fullscreen. */
+export const viewport: Viewport = { viewportFit: "cover" };
 
 const themeInitScript = `
 (() => {

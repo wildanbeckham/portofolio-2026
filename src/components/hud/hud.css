@@ -1,0 +1,246 @@
+/*
+ * What the side quests add to the game shell. One idea runs through it: whoever speaks has a bubble,
+ * small above their head in the world and large at the bottom of the screen in a conversation.
+ * Layers inside the shell: labels and world bubbles 1, HUD 2, conversation and melody 3, notices 4.
+ */
+
+/* Quest gold, the colour of the markers in the world: --gold as a fill or over the scene, --gold-ink for text on paper. */
+.game-fullscreen { --gold: #ffd98a; --gold-ink: #7a4f0c; }
+.dark .game-fullscreen { --gold-ink: #ffd98a; }
+
+/* Overheard in the world. The world sets the text, the place in percent, and data-on. */
+/* The padding moves nothing: it tells the bubbles where a notch is (see quests/bubbles.ts). */
+.world-bubbles { position: absolute; inset: 0; z-index: 1; padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); pointer-events: none; overflow: hidden; }
+.world-bubbles p { visibility: hidden; position: absolute; width: max-content; max-width: 280px; padding: 7px 13px 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: 0 8px 22px -10px #07150c99; font-size: 13px; line-height: 1.4; text-align: center; text-wrap: balance; opacity: 0; transform: translate(-50%, calc(-100% - 4px)) scale(.9); transform-origin: 50% 100%; transition: opacity .18s, transform .18s, visibility .18s; }
+.world-bubbles p::after { content: ""; position: absolute; left: calc(50% - var(--aside, 0px)); bottom: -6px; width: 11px; height: 11px; border: solid var(--border); border-width: 0 1px 1px 0; border-bottom-right-radius: 3px; background: inherit; transform: translateX(-50%) rotate(45deg); }
+.world-bubbles p[data-on="true"] { visibility: visible; opacity: 1; transform: translate(-50%, calc(-100% - 8px)); transition: opacity .22s, transform .34s cubic-bezier(.2, 1.3, .4, 1); }
+.world-bubbles p[data-on="true"][data-over="true"] { opacity: .3; }
+
+/* Following a story: sits under the objective and speaks the same quiet language. */
+.quest-tracker { display: flex; align-items: flex-start; gap: 12px; }
+.quest-tracker > svg { flex-shrink: 0; margin-top: 1px; color: var(--gold); filter: drop-shadow(0 1px 3px #08100cb0); }
+.quest-tracker strong { font-size: 13px; font-weight: 600; }
+.quest-tracker p { margin-top: 3px; font-size: 12px; line-height: 1.5; }
+.quest-tracker-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--gold); }
+.quest-tracker-facts span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+/* What runs out while it is carried. */
+.quest-gauge i { width: 58px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, currentColor calc(var(--left) * 100%), #ffffff40 0); box-shadow: 0 1px 3px #08100c80; }
+.quest-gauge[data-low="true"] { color: #ffb08a; }
+
+/* Counting things found, one small drawing each. */
+.quest-tally { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--ink-soft); }
+.quest-tally-marks { display: inline-flex; gap: 3px; color: var(--muted); }
+.quest-tally-marks [data-found="true"] { color: var(--gold-ink); }
+
+/* Notices */
+.notices { position: absolute; z-index: 4; top: calc(var(--top) + 60px); left: var(--left); right: var(--right); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+.notice { display: flex; align-items: center; gap: 14px; max-width: 440px; padding: 10px 20px 11px 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--ink); box-shadow: 0 14px 40px -16px #07150c99; font-size: 14px; line-height: 1.45; pointer-events: auto; }
+.notice[data-kind="item"] { padding: 9px 18px 10px; border-radius: 14px; }
+.notice > svg { flex-shrink: 0; color: var(--gold-ink); }
+.notice span { display: block; font-size: 12px; color: var(--gold-ink); }
+.notice strong { display: block; font-family: var(--font-syne), sans-serif; font-size: 16px; font-weight: 700; line-height: 1.25; letter-spacing: -.025em; }
+.notice button { flex-shrink: 0; min-height: 40px; margin: -4px -10px -4px 2px; padding: 0 12px; border-radius: 10px; color: var(--accent); font-size: 13px; font-weight: 500; }
+.notice button:hover { background: var(--accent-soft); }
+
+/*
+ * Conversation: a large bubble whose tail points up at whoever is talking. The world sets --speaker on the
+ * shell, the speaker's place in percent of the screen's width; without it the tail stays in the middle.
+ */
+.hud-bubble { position: absolute; z-index: 3; bottom: calc(var(--bottom) + var(--nav) + 12px); left: var(--left); right: var(--right); display: grid; grid-template-columns: 1fr auto; column-gap: 20px; max-width: 640px; margin-inline: auto; padding: 20px 26px 22px; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 60px -22px #07150cb3; }
+.hud-bubble::before { content: ""; position: absolute; top: -11px; left: clamp(30px, calc(50% + (var(--speaker, 50) - 50) * 1vw - 10px), calc(100% - 50px)); width: 20px; height: 20px; border: solid var(--border); border-width: 1px 0 0 1px; border-top-left-radius: 5px; background: inherit; transform: rotate(45deg); }
+.hud-bubble kbd { padding: 2px 6px; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); border-radius: 5px; font-family: var(--font-jetbrains), monospace; font-size: 10.5px; font-weight: 400; line-height: 1.4; }
+.hud-bubble button:disabled { opacity: 1; }
+.talk-speaker { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+.talk-speaker h2 { font-family: var(--font-syne), sans-serif; font-size: 20px; font-weight: 700; line-height: 1.3; letter-spacing: -.035em; }
+.talk-speaker p { font-size: 13px; color: var(--muted); }
+.talk-words { grid-column: 1 / -1; min-height: 58px; margin-top: 8px; }
+.spoken-line { font-size: 19px; line-height: 1.5; text-wrap: pretty; }
+.talk-replies { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px 12px; margin-top: 14px; }
+.talk-replies button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 46px; padding: 8px 16px 8px 20px; border: 1px solid var(--border); border-radius: 14px; font-size: 15px; font-weight: 500; transition: background-color .15s, border-color .15s; }
+.talk-replies button:hover { border-color: var(--accent); }
+.talk-replies button[data-picked="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.talk-replies button[data-picked="false"] kbd { color: var(--muted); }
+.talk-replies button:focus-visible { outline-offset: 3px; }
+.talk-leave { grid-area: 1 / 2; display: inline-flex; align-items: center; align-self: start; gap: 9px; min-height: 40px; margin: -7px -12px 0 0; padding: 0 12px; border-radius: 10px; color: var(--muted); font-size: 13px; }
+.talk-leave:hover { color: var(--accent); }
+.talk-leave:focus-visible { outline-offset: 0; }
+
+/* The melody: four strings around the sound hole, turned a quarter so each lies where its arrow points. */
+.melody-pad { grid-template: "who strings" auto "words strings" 1fr "leave strings" auto / 1fr auto; max-width: 560px; padding-right: 20px; }
+.melody-pad:focus-visible { outline: none; }
+.melody-pad .talk-speaker { grid-area: who; }
+.melody-pad .talk-leave { grid-area: leave; justify-self: start; margin: 0 0 -8px -12px; }
+.melody-words { grid-area: words; margin-top: 8px; }
+.melody-words > p:first-child { min-height: 2.9em; font-size: 19px; line-height: 1.45; text-wrap: balance; }
+.melody-strings { --cell: 80px; grid-area: strings; position: relative; display: grid; grid-template: repeat(2, var(--cell)) / repeat(2, var(--cell)); gap: 6px; margin: -34px 18px 18px; rotate: 45deg; }
+.melody-strings button { display: grid; place-content: center; border: 2px solid var(--string); border-radius: 18px; background: color-mix(in srgb, var(--string) 14%, var(--surface)); color: var(--ink); touch-action: none; user-select: none; transition: background-color .18s, box-shadow .18s, transform .18s; }
+.melody-strings button:nth-child(1) { grid-area: 1 / 1; border-top-left-radius: 46px; }
+.melody-strings button:nth-child(2) { grid-area: 2 / 1; border-bottom-left-radius: 46px; }
+.melody-strings button:nth-child(3) { grid-area: 2 / 2; border-bottom-right-radius: 46px; }
+.melody-strings button:nth-child(4) { grid-area: 1 / 2; border-top-right-radius: 46px; }
+.melody-strings button svg { rotate: -45deg; }
+.melody-pad[data-phase="repeat"] .melody-strings button { background: color-mix(in srgb, var(--string) 42%, var(--surface)); }
+.melody-pad .melody-strings button[data-lit="true"], .melody-pad[data-phase="right"] .melody-strings button { background: var(--string); color: #17201b; }
+.melody-strings button[data-lit="true"] { box-shadow: 0 0 0 5px color-mix(in srgb, var(--string) 45%, transparent), 0 0 34px var(--string); transform: scale(1.06); z-index: 1; }
+.melody-strings button:focus-visible { outline-offset: 3px; z-index: 2; }
+.melody-steps { rotate: -45deg; position: absolute; z-index: 1; inset: 0; margin: auto; width: 74px; height: 74px; border: 6px solid var(--surface); border-radius: 50%; background: var(--page-elevated); }
+.melody-steps i { position: absolute; inset: 0; margin: auto; width: 9px; height: 9px; border: 1.5px solid var(--muted); border-radius: 50%; transform: translateY(-19px); }
+.melody-steps i[data-on="true"] { border-color: var(--gold-ink); background: var(--gold-ink); }
+
+/* The journal: a bound notebook. The cover shows around the paper, a ribbon in the fold counts finished stories. */
+.journal { --cover: #1c493b; --paper: #f6f8f5; --rule: #c6d1cb; --dot: color-mix(in srgb, var(--rule) 66%, var(--paper)); --fold: #0b1f1624; margin: auto; padding: 10px; width: min(1120px, calc(100vw - var(--safe-x) - 56px)); max-width: none; height: min(830px, calc(100dvh - var(--safe-y) - 48px)); max-height: none; overflow: visible; border: 0; border-radius: 20px; background: var(--cover); color: var(--ink); box-shadow: 0 40px 110px -20px #050d09b3; }
+.dark .journal { --cover: #0a120d; --paper: #1b2620; --rule: #34473a; --fold: #00000070; box-shadow: 0 0 0 1px #34473a, 0 40px 110px -20px #000c; }
+.journal::backdrop { background: #07150ca8; backdrop-filter: blur(7px); }
+.journal[open] { display: grid; }
+.journal-spread { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 0 100px; min-height: 0; padding: 40px 46px 34px; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: 28px; border-radius: 12px; background: linear-gradient(90deg, transparent calc(50% - 44px), var(--fold) 50%, transparent calc(50% + 44px)), radial-gradient(circle, var(--dot) .9px, transparent 1.2px) 0 0 / 20px 20px local, var(--paper); }
+.journal h2 { font-family: var(--font-syne), sans-serif; font-size: 34px; font-weight: 800; line-height: 1.08; letter-spacing: -.055em; outline: none; }
+.journal-intro { max-width: 46ch; font-size: 14px; line-height: 1.6; color: var(--ink-soft); text-wrap: pretty; }
+/* On the corner of the cover, where it never lies on top of a page. */
+.journal .journal-close { position: absolute; z-index: 2; top: -12px; right: -12px; }
+.journal-ribbon { position: absolute; z-index: 1; top: -5px; left: 50%; width: 46px; height: 88px; padding-top: 34px; background: var(--gold); color: #402a05; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 13px), 0 100%); font-size: 12px; text-align: center; transform: translateX(-50%); }
+.journal-ribbon strong { font-size: 20px; font-weight: 600; }
+.journal-grand { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 32px; margin-top: 26px; padding: 22px 26px; border-radius: 16px; background: var(--accent); color: var(--accent-ink); }
+.journal-grand h3 { font-family: var(--font-syne), sans-serif; font-size: 24px; font-weight: 800; letter-spacing: -.045em; }
+.journal-grand p { max-width: 62ch; margin-top: 6px; font-size: 15px; line-height: 1.55; }
+.journal-grand button { flex-shrink: 0; min-height: 46px; padding: 0 22px; border-radius: 12px; background: var(--accent-ink); color: var(--accent); font-size: 15px; font-weight: 600; }
+.journal-grand button:focus-visible { outline-color: var(--gold); }
+/* Head, ending and stories share their rows with the page beside them, so the lines run on across the fold. */
+.journal-chapter { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; margin-top: 30px; }
+.journal-chapter > ul { grid-row: 3; }
+.journal-chapter-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px 16px; min-height: 50px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+.journal-chapter h3 { font-family: var(--font-syne), sans-serif; font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -.04em; }
+.journal-chapter-head .journal-action { flex-shrink: 0; }
+.journal-chapter-head h3:not(:last-child) { align-self: center; }
+.journal-ending { grid-row: 2; margin-top: 18px; padding: 16px 20px 18px; border-radius: 14px; background: var(--accent-soft); }
+.journal-ending h4 { font-family: var(--font-syne), sans-serif; font-size: 21px; font-weight: 800; letter-spacing: -.045em; color: var(--accent); }
+.journal-ending p { margin-top: 5px; font-size: 14.5px; line-height: 1.6; }
+.journal-entry { display: grid; grid-template-columns: 34px 1fr auto; gap: 0 14px; padding: 20px 0 18px; border-top: 1px dashed var(--rule); }
+.journal-entry:first-child { border-top: 0; }
+.journal-entry > svg { margin-top: -3px; color: var(--muted); }
+.journal-entry h4 { font-family: var(--font-syne), sans-serif; font-size: 17px; font-weight: 700; line-height: 1.3; letter-spacing: -.03em; color: var(--ink-soft); }
+.journal-status { padding-top: 3px; font-size: 12.5px; color: var(--muted); }
+.journal-entry-text { grid-column: 2 / -1; display: grid; justify-items: start; gap: 6px; margin-top: 4px; font-size: 14.5px; line-height: 1.55; }
+.journal-entry-text > p:first-child { max-width: 52ch; }
+.journal-entry[data-status="new"] .journal-entry-text { color: var(--ink-soft); }
+.journal-from { font-size: 13px; color: var(--muted); }
+.journal-action { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--accent); font-size: 13.5px; font-weight: 500; }
+.journal-action:hover { border-color: var(--accent); }
+.journal-action:focus-visible { outline-offset: 2px; }
+.journal-entry .journal-action { margin-top: 4px; }
+.journal-way { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; width: 100%; }
+.journal-way .journal-action { margin-top: 0; }
+@media (min-width: 768px) and (pointer: fine) { .journal-way { flex-wrap: nowrap; } .journal-way .journal-action { flex-shrink: 0; min-height: 34px; padding: 0 12px; } }
+/* In ink, with a marker stroke under the title. */
+.journal-entry[data-status="active"] > svg { color: var(--gold-ink); }
+.journal-entry[data-status="active"] h4 { color: var(--ink); }
+.journal-entry[data-status="active"] h4 span { background: linear-gradient(transparent 58%, color-mix(in srgb, var(--gold) 70%, transparent) 58% 92%, transparent 92%); }
+.dark .journal-entry[data-status="active"] h4 span { background: linear-gradient(transparent 58%, color-mix(in srgb, var(--gold) 30%, transparent) 58% 92%, transparent 92%); }
+.journal-entry[data-status="active"] .journal-status { color: var(--gold-ink); }
+/* Stamped, with something to keep. */
+.journal-entry[data-status="done"] > svg { color: var(--accent); }
+.journal-entry[data-status="done"] h4 { color: var(--ink); }
+.journal-entry[data-status="done"] .journal-status { align-self: start; padding: 3px 11px 4px; border: 2px solid var(--accent); border-radius: 9px; font-family: var(--font-syne), sans-serif; font-size: 12.5px; font-weight: 700; color: var(--accent); rotate: -6deg; }
+.keepsake { --corner: 13px; display: grid; justify-items: start; gap: 4px; width: 100%; margin-top: 8px; padding: 16px 20px 18px; border: 1px solid var(--rule); background: linear-gradient(135deg, var(--gold) var(--corner), transparent 0) 0 0 / 50% 50%, linear-gradient(225deg, var(--gold) var(--corner), transparent 0) 100% 0 / 50% 50%, linear-gradient(45deg, var(--gold) var(--corner), transparent 0) 0 100% / 50% 50%, linear-gradient(315deg, var(--gold) var(--corner), transparent 0) 100% 100% / 50% 50%, var(--surface); background-repeat: no-repeat; }
+.keepsake-label { font-size: 12px; color: var(--gold-ink); }
+.keepsake h5 { font-family: var(--font-syne), sans-serif; font-size: 16px; font-weight: 700; letter-spacing: -.03em; }
+.keepsake .journal-action { margin-top: 8px; }
+.journal-reset { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 44px; margin-top: 22px; font-size: 13.5px; color: var(--ink-soft); }
+.journal-reset div { display: flex; gap: 10px; }
+.journal-reset > button { min-height: 40px; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hud-bubble { animation: bubble-rise .26s cubic-bezier(.22, 1, .36, 1); }
+  .spoken-line[data-said="false"] span { animation: word-said .2s ease-out both; }
+  .melody-pad[data-phase="wrong"] .melody-strings { animation: string-off .4s; }
+  .journal[open] { animation: portal-open .24s ease-out; }
+  @keyframes bubble-rise { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+  @keyframes word-said { from { opacity: 0; } }
+  @keyframes string-off { 25% { translate: -6px 0; } 50% { translate: 5px 0; } 75% { translate: -3px 0; } }
+}
+
+/* Nobody presses E on a touch screen. */
+@media (hover: none) and (pointer: coarse) { .hud-bubble kbd { display: none; } .talk-replies button { padding-inline: 20px; } }
+
+/* While someone talks, the picture belongs to them. */
+.game-fullscreen:has(.hud-bubble) .world-guide { opacity: 0; }
+/* Without room beside it, a notice borrows the guide's place for a moment, and the guide is gone before the notice is readable. */
+@media (max-width: 1080px) { .notices:has(.notice) ~ .world-guide { opacity: 0; transition-duration: .06s; } }
+/* Too narrow to lie open: one page at a time, under a strip of cover that holds the ribbon and the way out. */
+@media (max-width: 899px) {
+  .journal { padding: 54px 8px 8px; }
+  .journal-spread { grid-template-columns: minmax(0, 1fr); padding: 34px 40px 30px; background: radial-gradient(circle, var(--dot) .9px, transparent 1.2px) 0 0 / 20px 20px local, var(--paper); }
+  .journal h2 { padding-top: 12px; }
+  .journal-intro { margin-top: 12px; }
+  .journal-chapter { display: block; }
+  .journal-chapter-head { flex-wrap: wrap; }
+  .journal .journal-close { top: 5px; right: 8px; border-color: transparent; background: none; color: #f6f8f5; }
+  .journal .journal-close:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+  .journal .journal-close:focus-visible { outline-color: var(--gold); outline-offset: -3px; }
+  .journal-ribbon { left: 34px; height: 82px; padding-top: 28px; transform: none; }
+}
+@media (max-width: 767px) {
+  .world-bubbles p { max-width: 178px; }
+  .notices { top: calc(var(--top) + 98px); }
+  .quest-tracker strong { font-size: 12px; }
+  .quest-tracker p { margin-top: 1px; font-size: 11px; }
+  /* One block of text is enough on a small screen: the story being followed replaces the general objective. */
+  .world-guide:has(.quest-tracker) .world-objective { display: none; }
+  .notices > :nth-last-child(n + 3) { display: none; }
+  .hud-bubble { bottom: calc(var(--bottom) + var(--nav) + 8px); padding: 16px 18px 18px; border-radius: 20px; }
+  .talk-speaker { display: block; }
+  .talk-speaker h2 { font-size: 18px; }
+  .talk-speaker p { font-size: 12px; }
+  .spoken-line { font-size: 17px; }
+  .talk-replies button { flex: 1 1 auto; }
+  .melody-pad { grid-template: "who leave" auto "words words" auto "strings strings" auto / 1fr auto; }
+  .melody-pad .talk-leave { margin: -7px -12px 0 0; }
+  .melody-words > p:first-child { min-height: 0; font-size: 17px; }
+  .melody-strings { --cell: 74px; justify-self: center; margin: 24px 0 14px; }
+  .journal { padding: 52px 6px 6px; width: calc(100vw - var(--safe-x) - 16px); height: calc(100dvh - var(--safe-y) - 20px); border-radius: 16px; }
+  .journal-ribbon { left: 13px; }
+  .journal-spread { padding: 26px 18px 24px; }
+  .journal h2 { font-size: 27px; }
+  .journal-entry { grid-template-columns: 28px 1fr auto; gap: 0 12px; }
+  .journal-entry > svg { width: 26px; height: 26px; }
+  .journal-entry h4 { font-size: 16px; }
+  /* The title needs the whole line; only the stamp stays beside it. */
+  .journal-entry:not([data-status="done"]) h4 { grid-column: 2 / -1; }
+  .journal-entry:not([data-status="done"]) .journal-status { grid-column: 2 / -1; padding-top: 1px; }
+  .journal-grand { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px; }
+}
+@media (max-width: 380px) {
+  .notices { top: calc(var(--top) + 90px); }
+  .notice > svg { display: none; }
+  .journal h2 { font-size: 26px; }
+  .journal-grand h3, .journal-ending h4 { font-size: 20px; }
+}
+/* One low page: title and introduction share a line, so the first story shows at once. */
+@media (max-height: 520px) and (min-width: 600px) and (max-width: 899px) {
+  .journal-spread { grid-template-columns: auto minmax(0, 1fr); gap: 0 32px; }
+  .journal-spread > :not(h2, .journal-intro) { grid-column: 1 / -1; }
+  .journal h2 { font-size: 27px; }
+  .journal-intro { max-width: none; margin-top: 10px; font-size: 13.5px; line-height: 1.5; }
+  .journal-chapter { margin-top: 18px; }
+}
+@media (max-height: 520px) and (min-width: 600px) {
+  .notices { top: calc(var(--top) + 52px); }
+  .notices > :nth-last-child(n + 2) { display: none; }
+  /* The people have the strip above the panel to themselves; what is new can wait until they are done. */
+  .game-fullscreen:has(.hud-bubble) .notices { visibility: hidden; }
+  .journal { height: calc(100dvh - var(--safe-y) - 24px); }
+  /* Low and wide: the answers stand beside the words, so the people stay in view. */
+  .hud-bubble { bottom: calc(var(--bottom) + var(--nav) + 6px); padding: 12px 20px 14px; }
+  .talk-panel { grid-template: "who leave" auto "words replies" 1fr / 1fr auto; max-width: 760px; }
+  .talk-panel .talk-leave { justify-self: end; }
+  .talk-words { grid-area: words; min-height: 52px; margin-top: 2px; }
+  .spoken-line { font-size: 17px; }
+  .talk-replies { grid-area: replies; flex-direction: column; justify-content: center; gap: 6px; margin-top: 4px; }
+  .talk-replies button { min-height: 42px; }
+  .melody-pad { grid-template: "who strings" auto "words strings" 1fr "leave strings" auto / 1fr auto; }
+  .melody-pad .talk-leave { margin: 0 0 -6px -12px; }
+  .melody-words > p:first-child { font-size: 17px; }
+  .melody-strings { --cell: 60px; margin: -22px 14px 12px; }
+  .melody-strings button { border-radius: 14px; }
+  .melody-steps { width: 60px; height: 60px; }
+  .melody-steps i { width: 8px; height: 8px; transform: translateY(-15px); }
+}

@@ -1,8 +1,10 @@
 import * as THREE from "three";
-import { createTreeMaterial, limb, merge, paint, seeded, v, type LandOptions, type Obstacle, type Point } from "@/components/world-kit";
+import { stallFloor } from "@/components/swamp-stall";
+import { createThicket, swaying } from "@/components/thicket";
+import { limb, merge, paint, seeded, tread, trodden, v, type LandOptions, type Obstacle, type Point } from "@/components/world-kit";
 
-const waterLevel = -.13;
-/** Dry ground needed under the robot, so its feet never hang over the water. */
+export const waterLevel = -.13;
+/** Dry ground needed under the visitor, so his feet never hang over the water. */
 const bankMargin = .4;
 const trailHalfWidth = .72;
 const ponds = [
@@ -28,7 +30,7 @@ export function landAt(x: number, z: number) {
 
 function heightAt(x: number, z: number) {
   const land = landAt(x, z);
-  // Flat where the robot walks, then a soft bank that disappears under the water.
+  // Flat where people walk, then a soft bank that disappears under the water.
   const bank = THREE.MathUtils.smoothstep(land, -1.5, bankMargin);
   return (bank - 1) * .75;
 }
@@ -137,11 +139,12 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
   const uniforms = {
     time: { value: 0 },
     player: { value: new THREE.Vector3() },
-    focus: { value: new THREE.Vector3(0, 0, -17) },
     mistColor: { value: fog.color },
     mistNear: { value: 15 },
     mistFar: { value: 40 },
     night: { value: 0 },
+    /** 1 when every brazier of the first quest burns. */
+    warmth: { value: 0 },
     pointScale: { value: 800 },
   };
   const fogFunction = `uniform float mistNear; uniform float mistFar; uniform vec3 mistColor;
@@ -149,7 +152,7 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
 
   const trails = options.trails.map((points) => new THREE.CatmullRomCurve3(points.map(({ x, z }) => v(x, 0, z))));
   const trailPoints = trails.flatMap((trail) => trail.getSpacedPoints(Math.ceil(trail.getLength() / .35)));
-  const trailDistance = (x: number, z: number) => trailPoints.reduce((nearest, point) => Math.min(nearest, Math.hypot(x - point.x, z - point.z)), Infinity);
+  const trailDistance = (x: number, z: number) => Math.sqrt(trailPoints.reduce((nearest, point) => Math.min(nearest, (x - point.x) ** 2 + (z - point.z) ** 2), Infinity));
   const canWalk = (x: number, z: number) => landAt(x, z) > bankMargin || trailDistance(x, z) < trailHalfWidth;
 
   // One continuous surface runs under the swamp and dissolves into the fog: there is no map edge to see.
@@ -168,7 +171,7 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
     surface.setY(i, heightAt(x, z));
     const patch = .5 + .5 * Math.sin(x * .9 + Math.sin(z * .7) * 2) * Math.cos(z * .8 + Math.sin(x * .5));
     mixed.copy(grass).lerp(mossy, patch).lerp(mud, 1 - THREE.MathUtils.smoothstep(land, .1, 1.5));
-    if (land > -2) mixed.lerp(dirt, (1 - THREE.MathUtils.smoothstep(trailDistance(x, z), .45, 1.5)) * .8);
+    if (land > -2) mixed.lerp(dirt, Math.max(1 - THREE.MathUtils.smoothstep(trailDistance(x, z), .45, 1.5), trodden(stallFloor, x, z)) * .8);
     mixed.multiplyScalar(.88 + random() * .24);
     terrainColors.set([mixed.r, mixed.g, mixed.b], i * 3);
   }
@@ -176,10 +179,12 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
   terrain.computeVertexNormals();
   const ground = new THREE.Mesh(terrain, keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })));
   ground.receiveShadow = true;
+  // Ground and boards are drawn first, then the water, then the light that lies on them. So it never lies on anybody's feet.
+  ground.renderOrder = -2;
   group.add(ground);
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 260).rotateX(-Math.PI / 2), keep(new THREE.ShaderMaterial({
-    uniforms, transparent: true,
+    uniforms, blending: THREE.CustomBlending, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     vertexShader: `varying vec3 vWorld; varying float vDepth;
       void main() { vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; vec4 mv = viewMatrix * world; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vWorld; varying float vDepth; uniform float time; uniform float night; uniform vec3 player; ${fogFunction}
@@ -202,19 +207,22 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
       }`,
   })));
   water.position.y = waterLevel;
+  water.renderOrder = -1.5;
   group.add(water);
 
-  const treeMaterial = keep(createTreeMaterial(uniforms));
+  const thicket = createThicket(uniforms.time);
+  const treeMaterial = keep(thicket.material(swaying, { flatShading: true }));
   const plantMaterial = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true, side: THREE.DoubleSide }));
 
-  type Placement = Point & { scale: number; y?: number; turn?: number };
+  type Placement = Point & { scale: number; y?: number; turn?: number; stretch?: number };
   const dummy = new THREE.Object3D();
   function plant(geometry: THREE.BufferGeometry, material: THREE.Material, places: Placement[], castShadow = false) {
     const instances = new THREE.InstancedMesh(geometry, material, places.length);
     places.forEach((place, index) => {
       dummy.position.set(place.x, place.y ?? heightAt(place.x, place.z), place.z);
       dummy.rotation.y = place.turn ?? random() * Math.PI * 2;
-      dummy.scale.set(place.scale, place.scale * (.9 + random() * .25), place.scale);
+      const grown = .9 + random() * .25;
+      dummy.scale.set(place.scale, place.scale * (place.stretch ?? grown), place.scale);
       dummy.updateMatrix();
       instances.setMatrixAt(index, dummy.matrix);
     });
@@ -256,23 +264,25 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
     if (isInner && inner.length >= 46) continue;
     if (trailDistance(x, z) < (isInner ? 1.9 : 1.5)) continue;
     if (options.clearings.some((clearing) => Math.hypot(x - clearing.x, z - clearing.z) < clearing.r)) continue;
-    if (grown.some((tree) => Math.hypot(x - tree.x, z - tree.z) < spacing)) continue;
+    if (grown.some((tree) => (x - tree.x) ** 2 + (z - tree.z) ** 2 < spacing ** 2)) continue;
     const place = { x, z, scale: isInner ? .62 + random() * .35 : .95 + random() * .6 };
     grown.push(place);
     if (isInner) { inner.push(place); obstacles.push({ x, z, r: .5 }); }
     else {
       (land > -5 ? wall : far).push(place);
-      // Trunks on the bank are solid too, so the robot stops in front of them.
+      // Trunks on the bank are solid too, so he stops in front of them.
       if (land > -.5) obstacles.push({ x, z, r: .8 });
     }
   }
   const split = (places: Placement[], parts: number) => Array.from({ length: parts }, (_, index) => places.filter((_, i) => i % parts === index));
   const species = [deadTree(11), cypress(23), deadTree(47), fir(5)];
+  const bare = { from: 1.3, to: 5, wide: 1.5 };
+  const crowns = [bare, { from: 3, to: 6, wide: 2, dense: true }, bare, { from: .9, to: 6.4, wide: 1.4, dense: true }];
   // Only bare trees stand inside the clearing, so leafy crowns never cover the play area.
-  split(inner, 2).forEach((places, i) => plant(species[i * 2], treeMaterial, places, true));
+  split(inner, 2).forEach((places, i) => thicket.add(plant(species[i * 2], treeMaterial, places, true), { ...bare, solid: true }));
   // The wall skips shadow casting: it is off the play area and would cost most of the frame.
-  split(wall, 4).forEach((places, i) => plant(species[i], treeMaterial, places));
-  split(far, 2).forEach((places, i) => plant(species[i ? 3 : 1], treeMaterial, places));
+  split(wall, 4).forEach((places, i) => thicket.add(plant(species[i], treeMaterial, places), crowns[i]));
+  split(far, 2).forEach((places, i) => thicket.add(plant(species[i ? 3 : 1], treeMaterial, places), crowns[i ? 3 : 1]));
 
   function scatter(count: number, accept: (land: number, x: number, z: number) => boolean, scale: () => number, y?: number) {
     const places: Placement[] = [];
@@ -283,8 +293,12 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
     }
     return places;
   }
-  plant(tuft("#4f6138", 5, .42, .03, 3), plantMaterial, scatter(1100, (land, x, z) => land > .3 && trailDistance(x, z) > .85, () => .6 + random() * .9));
-  plant(cattail(9), plantMaterial, scatter(620, (land, x, z) => land > -.8 && land < .25 && trailDistance(x, z) > 1 && !options.clearings.some((spot) => Math.hypot(x - spot.x, z - spot.z) < spot.r), () => .65 + random() * .6));
+  plant(tuft("#4f6138", 5, .42, .03, 3), plantMaterial, tread(scatter(1100, (land, x, z) => land > .3 && trailDistance(x, z) > .85, () => .6 + random() * .9), stallFloor));
+  // Pak Tulang keeps the water in front of his float open. Taken out afterwards, so nothing else moves.
+  const cleared = [{ x: -9.6, z: 7.9, r: 2 }, { x: -9.5, z: 9.8, r: 2 }];
+  const open = ({ x, z }: Point) => !cleared.some((spot) => Math.hypot(x - spot.x, z - spot.z) < spot.r);
+  const reeds = scatter(620, (land, x, z) => land > -.8 && land < .25 && trailDistance(x, z) > 1 && !options.clearings.some((spot) => Math.hypot(x - spot.x, z - spot.z) < spot.r), () => .65 + random() * .6).filter(open);
+  plant(cattail(9), plantMaterial, reeds);
   const pad = paint(new THREE.CircleGeometry(.3, 9, .3, Math.PI * 1.82).rotateX(-Math.PI / 2), "#4d6b3c", random);
   plant(pad, plantMaterial, scatter(330, (land, x, z) => land < -.75 && land > -7 && trailDistance(x, z) > .9, () => .5 + random() * 1.1, waterLevel + .015));
   plant(paint(new THREE.DodecahedronGeometry(.34, 0).scale(1.2, .65, 1), "#4c5549", random), plantMaterial, scatter(90, (land, x, z) => land > -.5 && land < .35 && trailDistance(x, z) > 1.1, () => .5 + random() * 1.1), true);
@@ -314,8 +328,8 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
       } else if (step % 3 === 0) slabs.push({ x: point.x + (random() - .5) * .3, z: point.z + (random() - .5) * .3, y: 0, scale: .75 + random() * .35, turn: turn + (random() - .5) * .7 });
     }
   }
-  plant(paint(new THREE.CylinderGeometry(.42, .46, .05, 6), "#737a6c", random), plantMaterial, slabs);
-  plant(paint(new THREE.BoxGeometry(1.66, .07, .28), "#6a563d", random), plantMaterial, planks, true);
+  plant(paint(new THREE.CylinderGeometry(.42, .46, .05, 6), "#737a6c", random), plantMaterial, slabs).renderOrder = -2;
+  plant(paint(new THREE.BoxGeometry(1.66, .07, .28), "#6a563d", random), plantMaterial, planks, true).renderOrder = -2;
   plant(paint(new THREE.CylinderGeometry(.06, .08, 1.15, 5).translate(0, .5, 0), "#4d3f2d", random), plantMaterial, posts, true);
 
   const lanternPost = merge([
@@ -323,39 +337,51 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
     paint(limb(v(.09, 1.68, 0), v(.48, 1.78, 0), .04, .03, 4), "#40372a", random),
     paint(new THREE.ConeGeometry(.17, .12, 4).translate(.46, 1.65, 0), "#2c2c26", random),
     paint(new THREE.BoxGeometry(.2, .04, .2).translate(.46, 1.31, 0), "#2c2c26", random),
+    ...[-.085, .085].flatMap((x) => [-.085, .085].map((z) => paint(new THREE.BoxGeometry(.018, .28, .018).translate(.46 + x, 1.46, z), "#2c2c26", seeded(31)))),
   ]);
-  const flameMaterial = keep(new THREE.MeshBasicMaterial({ color: "#ffb65c" }));
-  const lamps = lanterns.map((lantern) => ({ ...lantern, y: 0, scale: 1, turn: random() * Math.PI * 2 }));
+  // Brightest where the flame burns, and darker toward the roof.
+  const pane = new THREE.BoxGeometry(.15, .26, .15, 1, 4, 1);
+  const glass = [["#ffb75e", 0], ["#ffe9b0", .3], ["#ffc46e", .62], ["#dd8136", 1]] as const;
+  const tones = Array.from({ length: pane.attributes.position.count }, (_, i) => {
+    const rise = pane.attributes.position.getY(i) / .26 + .5;
+    const above = glass.findIndex(([, level]) => level >= rise - .001);
+    const [[low, from], [high, to]] = [glass[Math.max(above - 1, 0)], glass[above]];
+    return new THREE.Color(low).lerp(new THREE.Color(high), (rise - from) / (to - from || 1)).toArray();
+  });
+  pane.setAttribute("color", new THREE.Float32BufferAttribute(tones.flat(), 3));
+  const lamps = lanterns.map((lantern) => ({ ...lantern, y: 0, scale: 1, turn: random() * Math.PI * 2, stretch: 1 }));
   plant(lanternPost, plantMaterial, lamps, true);
-  plant(new THREE.BoxGeometry(.14, .26, .14).translate(.46, 1.46, 0), flameMaterial, lamps);
+  plant(pane.translate(.46, 1.46, 0), keep(new THREE.MeshBasicMaterial({ vertexColors: true })), lamps);
 
   const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const uvVertex = `varying vec2 vUv; varying float vDepth; varying vec2 vPlace;
     void main() { vUv = uv * 2.0 - 1.0; vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0); vPlace = world.xz; vec4 mv = viewMatrix * world; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
   const poolMaterial = keep(new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: uvVertex,
-    fragmentShader: `varying vec2 vUv; varying float vDepth; varying vec2 vPlace; uniform float time; uniform float night; ${fogFunction}
+    uniforms, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: uvVertex,
+    fragmentShader: `varying vec2 vUv; varying float vDepth; varying vec2 vPlace; uniform float time; uniform float night; uniform float warmth; ${fogFunction}
       void main() {
         float glow = pow(max(0.0, 1.0 - length(vUv)), 2.0);
         float flicker = .9 + .1 * sin(time * 7.0 + floor(vPlace.x * .2) * 4.0);
-        gl_FragColor = vec4(vec3(1.0, .56, .2), glow * flicker * mix(.3, .42, night) * (1.0 - haze(vDepth)));
+        gl_FragColor = vec4(vec3(1.0, .56, .2), glow * flicker * mix(.3, .42, night) * (1.0 + warmth * .4) * (1.0 - haze(vDepth)));
       }`,
   }));
   const pools = plant(quad, poolMaterial, lanterns.map((lantern) => ({ ...lantern, y: .05, scale: 5.2 })));
   pools.receiveShadow = false;
+  pools.renderOrder = -1;
 
   // Low fog banks drift over the swamp.
   const bankMaterial = keep(new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false,
     vertexShader: uvVertex,
-    fragmentShader: `varying vec2 vUv; varying float vDepth; varying vec2 vPlace; uniform float time; uniform float night; ${fogFunction}
+    fragmentShader: `varying vec2 vUv; varying float vDepth; varying vec2 vPlace; uniform float time; uniform float night; uniform float warmth; uniform vec3 player; ${fogFunction}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
       void main() {
         float cloud = noise(vPlace * .32 + vec2(time * .12, -time * .05)) * .65 + noise(vPlace * .85 - vec2(time * .09, 0.0)) * .35;
-        float alpha = smoothstep(.3, .85, cloud) * smoothstep(1.0, .25, length(vUv)) * .5;
-        gl_FragColor = vec4(mistColor * mix(1.45, 2.3, night), alpha * (1.0 - haze(vDepth) * .6));
+        // Mist makes way for whoever walks through it.
+        float alpha = smoothstep(.3, .85, cloud) * (1.0 - smoothstep(.25, 1.0, length(vUv))) * smoothstep(1.2, 4.0, distance(vPlace, player.xz)) * .5;
+        gl_FragColor = vec4(mistColor * mix(1.45, 2.3, night), alpha * (1.0 - warmth * .5) * (1.0 - haze(vDepth) * .6));
         #include <colorspace_fragment>
       }`,
   }));
@@ -363,16 +389,17 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
     .map(([x, z], i) => ({ x, z, y: .55 + i % 3 * .3, scale: 13 + i % 4 * 2, turn: 0 }));
   plant(quad, bankMaterial, banks).receiveShadow = false;
 
-  // Sprites: wandering wisps, fireflies, lantern halos, and eyes that shut when the robot comes close.
+  // Sprites: wandering wisps, fireflies, lantern halos, and eyes that shut when he comes close.
   const sprites: { x: number; y: number; z: number; size: number; kind: number; phase: number }[] = [];
   const addSprites = (count: number, kind: number, accept: (land: number) => boolean, y: () => number, size: () => number) =>
     scatter(count, accept, () => 1).forEach(({ x, z }) => sprites.push({ x, z, y: y(), size: size(), kind, phase: random() * 60 }));
   addSprites(120, 0, (land) => land > -5, () => .4 + random() * 1.8, () => .1 + random() * .08);
   addSprites(16, 1, (land) => land < -.5 && land > -4, () => .6 + random() * .7, () => .8 + random() * .4);
   addSprites(34, 2, (land) => land < -1.2 && land > -4.5, () => .9 + random() * 1.5, () => .5 + random() * .25);
+  const shown = sprites.filter((sprite) => sprite.kind < 2 || open(sprite));
   const spriteGeometry = new THREE.BufferGeometry();
-  spriteGeometry.setAttribute("position", new THREE.Float32BufferAttribute(sprites.flatMap(({ x, y, z }) => [x, y, z]), 3));
-  spriteGeometry.setAttribute("traits", new THREE.Float32BufferAttribute(sprites.flatMap(({ size, kind, phase }) => [size, kind, phase]), 3));
+  spriteGeometry.setAttribute("position", new THREE.Float32BufferAttribute(shown.flatMap(({ x, y, z }) => [x, y, z]), 3));
+  spriteGeometry.setAttribute("traits", new THREE.Float32BufferAttribute(shown.flatMap(({ size, kind, phase }) => [size, kind, phase]), 3));
   const glows = new THREE.Points(spriteGeometry, keep(new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `attribute vec3 traits; uniform float time; uniform float pointScale; uniform vec3 player; varying vec3 vTraits; varying float vDepth; varying float vShy;
@@ -393,7 +420,7 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
           color = vec3(.85, .95, .42);
           alpha = pow(max(0.0, 1.0 - r), 1.5) * (.35 + .65 * pow(.5 + .5 * sin(time * 1.7 + vTraits.z), 2.0)) * 1.3;
         } else if (vTraits.y < 1.5) {
-          color = mix(vec3(.32, .85, .68), vec3(.9, 1.0, .95), smoothstep(.3, 0.0, r));
+          color = mix(vec3(.32, .85, .68), vec3(.9, 1.0, .95), 1.0 - smoothstep(0.0, .3, r));
           alpha = pow(max(0.0, 1.0 - r), 2.6) * (.8 + .2 * sin(time * 2.3 + vTraits.z));
         } else {
           float blink = smoothstep(0.0, .12, abs(fract(time * .13 + vTraits.z) - .5) - .012) * vShy;
@@ -409,26 +436,46 @@ export function createSwamp(scene: THREE.Scene, options: LandOptions) {
   glows.frustumCulled = false;
   group.add(glows);
 
+  const air = { reach: 17, night: false };
+  const amber = new THREE.Color("#8a7a4c");
+  /** The haze for the current light. Lit braziers warm it and push it back a little. */
+  function clearAir() {
+    const warmth = uniforms.warmth.value;
+    // Fog scales with the camera distance so phones, which sit further back, stay readable.
+    fog.near = uniforms.mistNear.value = air.reach * (.86 + warmth * .16);
+    fog.far = uniforms.mistFar.value = air.reach * (2.15 + warmth * .5);
+    fog.color.set(air.night ? "#1a2a29" : "#65756a").lerp(amber, warmth * (air.night ? .1 : .2));
+  }
+
   return {
     obstacles,
     canWalk,
-    trailDistance,
-    uniforms,
+    /** Distance to the nearest water, for how loud it is. */
+    shore: landAt,
+    screens: reeds,
+    posts: lamps.flatMap(({ x, z, turn }) => [{ x, z }, { x: x + Math.cos(turn) * .46, z: z - Math.sin(turn) * .46 }]),
+    // Every fourth tree of the wall is a fir, with a skirt that reaches down to where a close camera stands.
+    curtains: wall.filter((_, i) => i % 4 === 3).map(({ x, z, scale }) => ({ x, z, r: scale * 1.1 })),
     setView(distance: number, pixelHeight: number, fov: number) {
-      // Fog scales with the camera distance so phones, which sit further back, stay readable.
-      fog.near = uniforms.mistNear.value = distance * .86;
-      fog.far = uniforms.mistFar.value = distance * 2.15;
+      air.reach = distance;
+      clearAir();
       uniforms.pointScale.value = pixelHeight / (2 * Math.tan(THREE.MathUtils.degToRad(fov / 2)));
     },
     setNight(night: boolean) {
-      fog.color.set(night ? "#1a2a29" : "#65756a");
+      air.night = night;
+      clearAir();
       uniforms.night.value = night ? 1 : 0;
       capMaterial.color.set(night ? "#6fd3a4" : "#8fb898");
     },
-    update(time: number, player: THREE.Vector3, camera: THREE.Camera) {
+    /** 0 is the cold swamp, 1 has every brazier burning. */
+    setWarmth(amount: number) {
+      uniforms.warmth.value = amount;
+      clearAir();
+    },
+    update(time: number, player: THREE.Vector3, camera: THREE.Camera, other: THREE.Vector3, dt: number) {
       uniforms.time.value = time;
       uniforms.player.value.copy(player);
-      uniforms.focus.value.set(player.x, player.y + .9, player.z).applyMatrix4(camera.matrixWorldInverse);
+      thicket.update(camera, [player, other], dt);
     },
     dispose() {
       group.traverse((object) => {
