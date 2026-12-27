@@ -1,10 +1,13 @@
 import * as THREE from "three";
 import type { Cast } from "@/components/people/cast";
 import type { Action } from "@/components/people/motion";
-import { turnTo, type Carried, type Point, type Visitor } from "@/components/world-kit";
+import { angleTo, type Carried, type Point, type Visitor } from "@/components/world-kit";
 
 /** What the body does for each gesture, and how many seconds it takes. */
 const gestures: Record<Parameters<Visitor["gesture"]>[0], [Action, number]> = { reach: ["pick", 1.1], kindle: ["kindle", 1.1], cast: ["cast", .9], pull: ["reel", 1.15], cheer: ["cheer", 1.4] };
+
+/** World units a second at a run, how fast he gets there and stops again, and how fast he turns, in radians. */
+const run = 4; const push = 36; const brake = 45; const spin = 16;
 
 type Options = {
   isKnight: boolean;
@@ -57,7 +60,7 @@ export function createVisitor(cast: Cast, { isKnight, start, still, onBusy, touc
       root.parent!.attach(thing);
     }
   }
-  const pose = { busy: false, turn: null as number | null, action: "idle" as Action, left: 0, height: 0, x: start.x, z: start.z, glides: false, watch: null as THREE.Vector3 | null, glance: null as THREE.Vector3 | null };
+  const pose = { busy: false, turn: null as number | null, steered: false, moves: false, action: "idle" as Action, left: 0, pace: 0, height: 0, x: start.x, z: start.z, glides: false, watch: null as THREE.Vector3 | null, glance: null as THREE.Vector3 | null };
   const partner = new THREE.Vector3();
   const passer = new THREE.Vector3();
 
@@ -65,6 +68,7 @@ export function createVisitor(cast: Cast, { isKnight, start, still, onBusy, touc
   const visitor: Visitor = {
     position: root.position,
     get facing() { return root.rotation.y; },
+    get aim() { return pose.turn ?? root.rotation.y; },
     hand(out) { return palm.parent ? palm.getWorldPosition(out) : out.set(0, .95, .3).applyAxisAngle(THREE.Object3D.DEFAULT_UP, root.rotation.y).add(root.position); },
     face(point, eyes) {
       pose.watch = eyes === undefined ? null : partner.set(point.x, eyes, point.z);
@@ -88,12 +92,46 @@ export function createVisitor(cast: Cast, { isKnight, start, still, onBusy, touc
     glide(on) { pose.glides = on; },
     gesture(kind) { [pose.action, pose.left] = gestures[kind]; },
   };
+  const calm = () => held.at(-1) === "rod" ? "fish" : "idle";
   return {
     visitor, root,
     isBusy: () => pose.busy,
     glides: () => pose.glides,
-    /** Look this way at once, and forget what he was turning to. */
-    head(angle: number) { root.rotation.y = angle; pose.turn = null; },
+    /** Put him somewhere else, where he simply stands. A body that only found its place changed would be thrown after it. */
+    place(x: number, z: number, angle = root.rotation.y) {
+      root.position.set(x, 0, z);
+      root.rotation.y = angle;
+      Object.assign(pose, { x, z, height: 0, turn: null, watch: null });
+      person.settle(calm());
+    },
+    /**
+     * Told which way to go and how hard, 0 to 1, he answers with his next step. He only ever walks where he looks, or his legs would run
+     * one way while his body still faces the other: to turn back he comes round first, on the spot, or out of a run in a tight curve.
+     */
+    stride({ x, z }: Point, effort: number, dt: number) {
+      let goal = 0;
+      pose.steered = effort > 0;
+      if (effort) {
+        // Kept in mind, so that he comes all the way round even if the key was only tapped.
+        pose.turn = Math.atan2(x, z);
+        let left = angleTo(root.rotation.y, pose.turn);
+        // Straight back is as far one way as the other. He always comes round the same way, or running to and fro would take him further aside every time.
+        if (left < -2.8) left += 2 * Math.PI;
+        const turned = still() ? left : THREE.MathUtils.clamp(left, -spin * dt, spin * dt);
+        root.rotation.y += turned;
+        const ahead = Math.cos(left - turned);
+        goal = run * effort * ahead;
+        if (ahead < .5) {
+          // Whoever was only pushing against a wall stands, too. A curve from there would lead into whatever is beside him.
+          if (!pose.moves) pose.pace = 0;
+          goal = Math.min(pose.pace, run * effort * .15);
+        }
+      }
+      pose.pace = still() ? goal : pose.pace + THREE.MathUtils.clamp(goal - pose.pace, -(goal ? push : brake) * dt, push * dt);
+      return { x: Math.sin(root.rotation.y) * pose.pace * dt, z: Math.cos(root.rotation.y) * pose.pace * dt };
+    },
+    /** Stand still at once, as when the world stops around him. */
+    halt() { pose.pace = 0; },
     /** Where the flame of his lantern burns. */
     lamp(out: THREE.Vector3) {
       const grip = person.figure?.person.bone("heldL");
@@ -107,15 +145,14 @@ export function createVisitor(cast: Cast, { isKnight, start, still, onBusy, touc
       const { x, y, z } = root.position;
       const speed = dt ? Math.min(Math.hypot(x - pose.x, z - pose.z) / dt, 5) : 0;
       const rising = dt ? (y - pose.height) / dt : 0;
-      Object.assign(pose, { x, z, height: y });
+      Object.assign(pose, { x, z, height: y, moves: speed > 0 });
       // Whoever walks on looks where he goes.
       if (speed && !pose.busy) pose.watch = null;
-      if (pose.turn !== null && !speed) root.rotation.y = turnTo(root.rotation.y, pose.turn, Math.min(1, dt * 9));
+      if (pose.turn !== null && !pose.steered) root.rotation.y += THREE.MathUtils.clamp(angleTo(root.rotation.y, pose.turn) * Math.min(1, dt * 9), -spin * dt, spin * dt);
       const look = pose.watch ?? pose.glance;
-      const calm = held.at(-1) === "rod" ? "fish" : "idle";
-      if (still()) { person.settle(calm, look); return; }
+      if (still()) { person.settle(calm(), look); return; }
       pose.left -= dt;
-      const action = pose.left > 0 ? pose.action : pose.busy ? "listen" : calm;
+      const action = pose.left > 0 ? pose.action : pose.busy ? "listen" : calm();
       person.update({ dt, speed, height: y, rising, action, look });
     },
   };

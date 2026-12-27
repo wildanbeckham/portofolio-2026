@@ -1,17 +1,19 @@
 import * as THREE from "three";
 import { thinning } from "@/components/world-kit";
-import type { Sculpt, Surface } from "./read";
+import type { Look, Surface } from "./read";
 import { EDGE } from "./unpack";
-import { fragmentHead, fragmentParts, surfaceLimit, vertexBody, vertexHead, vertexNormal } from "./shader";
+import { fragmentHead, fragmentParts, grainSize, surfaceLimit, vertexBody, vertexHead, vertexNormal } from "./shader";
 
 const kinds: Surface["kind"][] = ["skin", "eye", "hair", "cloth", "leather", "metal", "stone", "wood", "glow"];
+let seed = 7;
+const grain = Uint8Array.from({ length: grainSize ** 3 }, () => (seed = seed * 48271 % 0x7fffffff) / 0x800000);
 
 /**
  * Two materials from one shader dress a whole person: each vertex knows which surface it belongs to. The second
  * is for hair, which thins out by covering fewer samples of a pixel. That needs no sorting, but a body drawn the
  * same way would let single samples of what lies behind through the edges of its triangles.
  */
-export function createClayMaterials({ header, bump, color }: Sculpt, renderer: THREE.WebGLRenderer, head: THREE.Vector3) {
+export function createClayMaterials({ header, bump, color }: { header: { surfaces: Surface[]; look: Look }; bump?: ImageBitmap; color?: ImageBitmap }, renderer: THREE.WebGLRenderer, head: THREE.Vector3) {
   const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4), smooth = renderer.getContext().getContextAttributes()?.antialias;
   // The shader decodes colour itself, because the same picture also carries light and strands.
   const [paint, relief] = [color, bump].map((image) => {
@@ -21,6 +23,8 @@ export function createClayMaterials({ header, bump, color }: Sculpt, renderer: T
     map.needsUpdate = true;
     return map;
   });
+  const noise = new THREE.Data3DTexture(grain, grainSize, grainSize, grainSize);
+  Object.assign(noise, { format: THREE.RedFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, wrapR: THREE.RepeatWrapping, needsUpdate: true });
   const surfaces = Array.from({ length: surfaceLimit }, (_, i) => {
     const s = header.surfaces[i];
     // Roughness below zero marks a sheet; the inside of anything else stays dark. The last number is how coarse cloth is woven, or how often the trim of a stepped plate repeats.
@@ -35,7 +39,7 @@ export function createClayMaterials({ header, bump, color }: Sculpt, renderer: T
   const { eyes = "#3b2314", hair = ["#0b0908", "#30241e"], shine = 0, ghost } = header.look;
   const { color: cold = "#7fd8cc", from = .52, to = .06, solid = .86, glow = 1 } = ghost ?? {}, chill = new THREE.Color(cold);
   const uniforms = {
-    surfaces: { value: surfaces }, trims: { value: trims },
+    surfaces: { value: surfaces }, trims: { value: trims }, clayGrain: { value: noise },
     iris: { value: new THREE.Color(eyes) }, skull: { value: head },
     hairTones: { value: hair.map((tone) => new THREE.Color(tone)) },
     clayThin: { value: smooth ? .12 : .5 }, // without several samples a pixel there is hair or there is none
@@ -85,7 +89,8 @@ export function createClayMaterials({ header, bump, color }: Sculpt, renderer: T
     tick(dt: number) { uniforms.clayTime.value = (uniforms.clayTime.value + Math.min(dt, .1)) % 3600; },
     dispose() {
       for (const material of [...materials, shade]) material.dispose();
-      for (const map of [paint, relief]) { map.dispose(); (map.image as ImageBitmap).close(); }
+      noise.dispose();
+      for (const map of [paint, relief]) { map.dispose(); (map.image as ImageBitmap | null)?.close(); }
     },
   };
 }

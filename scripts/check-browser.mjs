@@ -91,6 +91,80 @@ async function world(stage) {
   assert.ok(await button("Aktifkan dark mode").isVisible(), "After a click the space bar belongs to the world again");
 }
 
+/** The shaders of the people are begun before the land is there, for as many lamps as maps.ts promises. A wrong number would build them all twice. */
+async function lamps(stage) {
+  await Promise.all(["swamp", "meadow"].map(async (map) => {
+    const page = await stage.open(desktop);
+    await page.addInitScript((map) => {
+      localStorage.setItem("map", map);
+      window.lamps = [];
+      window.others = 0;
+      const { shaderSource } = WebGL2RenderingContext.prototype;
+      WebGL2RenderingContext.prototype.shaderSource = function (shader, text) {
+        if (text.includes("sampler3D clayGrain")) window.lamps.push(Number(/pointLights\[ (\d+) \]/.exec(text)[1]));
+        else if (!window.lamps.length) window.others++;
+        return shaderSource.call(this, shader, text);
+      };
+    }, map);
+    await page.goto(url);
+    await page.waitForSelector('.game-exhibit[data-status="ready"]', { timeout: 30000 });
+    await sleep(3000);
+    const [seen, others] = await page.evaluate(() => [window.lamps, window.others]);
+    assert.ok(seen.length >= 4 && new Set(seen).size === 1, `Everybody's shaders know the same lamps on the ${map}: ${seen}`);
+    assert.ok(others < 10, `The people come first on the ${map}, after ${others} other shaders`);
+    await page.close();
+  }));
+}
+
+/** To go back he comes round first: his legs never carry him anywhere he does not look, and his body never jumps from one way to another. */
+async function turning(stage) {
+  const { page, button } = await visit(stage);
+  await button("Kembali ke titik awal").click();
+  await page.evaluate(() => {
+    window.steps = [];
+    const { dataset } = document.querySelector(".game-viewport");
+    (function note() {
+      const [x, z, turn] = [dataset.playerX, dataset.playerZ, dataset.playerTurn].map(Number);
+      window.steps.push([x, z, turn, Object.values(JSON.parse(dataset.people || "{}")).some(([px, pz]) => Math.hypot(px - x, pz - z) < 1.8)]);
+      requestAnimationFrame(note);
+    })();
+  });
+  /** So much time passes in the game, however long a slow machine takes for it. */
+  const pass = async (seconds) => { const end = await page.evaluate(() => window.timeSeen) + seconds; await page.waitForFunction((end) => window.timeSeen > end, end); };
+  const hold = async (key, seconds = .45) => { await page.keyboard.down(key); await pass(seconds); await page.keyboard.up(key); };
+  // Away from the statue: whoever slides along something goes another way than he looks.
+  for (const key of ["d", "a", "s", "w", "d"]) await hold(key);
+  const apart = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  const now = () => page.evaluate(() => window.steps.at(-1));
+  await hold("a");
+  const [x, z, left] = await now();
+  await hold("d");
+  await hold("a", .08);
+  await pass(.85);
+  assert.ok(apart((await now())[2], left) < .1, "A tap is enough to turn him all the way round");
+  for (let times = 0; times < 4; times++) { await hold("d"); await hold("a"); }
+  const [lastX, lastZ] = await now();
+  const aside = (lastX - x) * .41 + (lastZ - z) * .91;
+  assert.ok(Math.abs(aside) < .5, `Running to and fro he stays on his line: ${aside.toFixed(2)}`);
+
+  const steps = await page.evaluate(() => window.steps);
+  let walked = 0;
+  let turned = 0;
+  let astray = 0;
+  for (const [index, [x, z, turn, isBeside]] of steps.entries()) {
+    if (!index) continue;
+    const [lastX, lastZ, last] = steps[index - 1];
+    const step = Math.hypot(x - lastX, z - lastZ);
+    assert.ok(apart(turn, last) < 1, `He turns little by little, not by ${apart(turn, last).toFixed(2)} at once`);
+    // Somebody may stand in his way. Then he slides along.
+    if (step > .02 && !isBeside && apart(turn, Math.atan2(x - lastX, z - lastZ)) > .2) astray += step;
+    walked += step;
+    turned += apart(turn, last);
+  }
+  assert.ok(walked > 12 && turned > 24, `He did walk and turn: ${walked.toFixed(1)}, ${turned.toFixed(1)}`);
+  assert.ok(astray < walked * .03, `He walks where he looks: not for ${astray.toFixed(2)} of ${walked.toFixed(1)}`);
+}
+
 async function bounds(stage) {
   const { page, position, button, open, close } = await visit(stage);
   await button("Kembali ke titik awal").click();
@@ -98,6 +172,15 @@ async function bounds(stage) {
   await page.waitForFunction(() => Number(document.querySelector(".game-viewport").dataset.playerX) > 6, { timeout: 10000 });
   await page.keyboard.up("d");
   assert.ok((await position()).x > 6, "New map is walkable beyond the previous boundary, including after clicking HUD");
+  // Round things turn him aside: a little beside its middle he runs into the statue, and ends up behind it.
+  await open("Tentang");
+  await close();
+  await page.keyboard.down("a");
+  await page.waitForTimeout(400);
+  await page.keyboard.up("a");
+  for (const key of ["w", "d"]) await page.keyboard.down(key);
+  await page.waitForFunction(() => Number(document.querySelector(".game-viewport").dataset.playerZ) < -1.9, undefined, { timeout: 10000 }).catch(() => assert.fail("He comes round the statue instead of sticking to it"));
+  for (const key of ["w", "d"]) await page.keyboard.up(key);
   // South of the contact guide nothing but the shore is in the way.
   await open("Kontak");
   await close();
@@ -230,7 +313,10 @@ async function layouts(stage) {
 
 /** The interface around the world: tools, a followed story, news, the journal, a conversation and a melody, at every size. */
 const interfaceAt = (width, height) => async (stage) => {
-  const touch = width < 600 || height < 500;
+  const touch = width < 800 || height < 500;
+  /** What he walks with. */
+  const legs = touch ? "stick" : "arrow";
+  const middle = async (selector) => { const { x, width: wide } = await visitor.page.locator(selector).boundingBox(); return x + wide / 2; };
   const about = `${width}x${height}`;
   const names = [/^Jurnal, \d dari 8 cerita selesai$/, /^Pindah ke map /, /^(Nyalakan|Matikan) suara$/, /^Aktifkan (dark|light) mode$/, /^Jeda game$/, /^Kembali ke titik awal$/];
   const visitor = await Visitor.arrive(stage, { width, height, touch, save: { lanterns: { status: "active", found: [0, 1] }, song: { status: "active", found: [0] } } });
@@ -240,8 +326,10 @@ const interfaceAt = (width, height) => async (stage) => {
 
   await settle();
   const seen = await expectRoom(page, `walking at ${about}`);
-  has(seen, "name tool tracker hint arrow action menu");
-  assert.deepEqual([seen.filter((name) => name === "tool").length, seen.filter((name) => name === "arrow").length], [6, 4]);
+  has(seen, `name tool tracker hint ${legs} action menu`);
+  assert.deepEqual(["tool", "arrow", "stick"].map((wanted) => seen.filter((name) => name === wanted).length), touch ? [6, 0, 1] : [6, 4, 0]);
+  if (touch) assert.ok((await visitor.stick()).rim >= 50, `A thumb has room on the stick at ${about}`);
+  if (height < 500) assert.ok(Math.abs(await middle(".game-hint") - await middle(".world-shortcuts")) < 1, `The hint stands over the links at ${about}`);
   const tools = page.locator(".world-tools button");
   for (const [index, name] of names.entries()) {
     assert.match(await tools.nth(index).getAttribute("aria-label"), name);
@@ -277,10 +365,13 @@ const interfaceAt = (width, height) => async (stage) => {
   await visitor.listen();
   await visitor.until("The news is out", ({ notices, talk }) => !talk && notices.length === 1);
   await settle();
-  has(await expectRoom(page, `with news at ${about}`), "name tool notice hint arrow action menu");
+  has(await expectRoom(page, `with news at ${about}`), `name tool notice hint ${legs} action menu`);
 
   await visitor.button("Pindah ke map Padang Ksatria").click();
   await visitor.settle("meadow");
+  // Whichever way it points, the arrow lies in the middle there and reaches down to .722 of the height.
+  const hint = await page.locator(".game-hint").boundingBox();
+  assert.ok(hint.y >= height * .722 || hint.x >= width / 2 + height * .1, `The hint does not cover the golden arrow it speaks of at ${about}`);
   await visitor.meet("bard");
   await visitor.use();
   await visitor.until("Damar talks", ({ talk }) => talk);
@@ -342,17 +433,16 @@ async function themes(stage) {
   await page.reload();
   await page.waitForFunction(() => document.querySelector(".game-viewport")?.dataset.map === "meadow");
   await button("Pindah ke map Hutan Rawa").click();
-  await page.waitForFunction(() => document.querySelector(".game-viewport").dataset.map === "swamp");
+  await page.waitForSelector('.game-exhibit[data-status="ready"][data-map="swamp"]');
   await page.emulateMedia({ reducedMotion: "reduce" });
   // A busy page hears about it late, and the world with its next picture.
   await page.waitForFunction(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  await page.waitForTimeout(300);
   const staticCamera = await look("camera");
   const staticWeather = await look("weather");
   const staticNpcs = await look("npcs");
   await page.mouse.move(200, 250);
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(500);
   assert.equal(await look("camera"), staticCamera);
   assert.equal(await look("weather"), staticWeather, "Reduced motion stops mist, trees, and windmill");
   assert.equal(await look("npcs"), staticNpcs, "Reduced motion stops ambient NPC wandering");
@@ -372,9 +462,12 @@ async function touch(stage) {
   const page = await stage.open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await page.goto(url);
   await page.waitForSelector('.game-exhibit[data-status="ready"]');
-  const bounds = await page.getByRole("button", { name: "Gerak kanan" }).boundingBox();
+  // Nobody sees the arrows there, but a screen reader finds them by name, and a long press on one goes through it to the stick.
+  const arrow = page.getByRole("button", { name: "Gerak kanan" });
+  assert.ok(!await arrow.evaluate((el) => el.checkVisibility({ opacityProperty: true })), "A phone shows the stick and no arrows");
+  const { x, y, width, height } = await arrow.boundingBox();
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
   await page.waitForTimeout(600);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   assert.ok(Number(await page.locator(".game-viewport").getAttribute("data-player-x")) > .1);
@@ -424,7 +517,7 @@ async function early(stage) {
 }
 
 await runParts({
-  world, bounds, sections, contents, layouts,
+  world, lamps, turning, bounds, sections, contents, layouts,
   ...Object.fromEntries(sizes.map(([width, height]) => [`interface-${width}`, interfaceAt(width, height)])),
   links, themes, touch, fallback, early,
 });

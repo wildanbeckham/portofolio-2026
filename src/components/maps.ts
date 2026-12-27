@@ -45,6 +45,8 @@ export const maps = {
     palette: { stone: "#56645a", dark: "#26332c", pale: "#b4bfae", accent: "#4ea783", millRoof: "#4ea783" },
     portal: { low: "#104a3b", high: "#7af0bd", energy: "#96ebc8", glow: 14 },
     sunOffset: [-11, 18, 5],
+    /** How many point lights there are in the end: portals, stall, braziers and his lantern. Three writes the number into every shader, and those of the people are begun before the land is. */
+    lamps: 5,
     day: { sky: "#c3d3c4", ground: "#2c3126", fill: 2.6, sun: "#e6dfbf", key: 2.5, lantern: 8 },
     night: { sky: "#7fa3a6", ground: "#2c3126", fill: 1.7, sun: "#8fb9cf", key: 2, lantern: 10 },
     camera: { fov: 36, side: .39, height: .62, back: .855, aim: .7, far: 120 },
@@ -67,6 +69,7 @@ export const maps = {
     palette: { stone: "#8b8468", dark: "#3b3f3a", pale: "#cfc4a0", accent: "#3f6f9c", millRoof: "#8e3a2e" },
     portal: { low: "#27466e", high: "#ffe0a0", energy: "#ffd98a", glow: 5 },
     sunOffset: [-15, 13, -5],
+    lamps: 3,
     day: { sky: "#c9d3bd", ground: "#7a6d2c", fill: 2, sun: "#ffdf9e", key: 4, lantern: 0 },
     night: { sky: "#6b86b5", ground: "#20261c", fill: 1.7, sun: "#a9c4ff", key: 2, lantern: 0 },
     // A low camera keeps the painted sky and the far castle in view.

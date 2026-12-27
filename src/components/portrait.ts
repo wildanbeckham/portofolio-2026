@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createCast } from "@/components/people/cast";
 import type { Action } from "@/components/people/motion";
+import { breathe } from "@/components/people/sculpt";
 import { animatePortal } from "@/components/portals";
 
 /** Somebody at a fixed place, in the world as well as in a portrait. */
@@ -70,6 +71,8 @@ export function createPortraits(subjects: readonly Subject[], ground: THREE.Colo
       host.dataset.previewTime = (frozen ? 0 : time).toFixed(3);
     }
     function tick(now: number) {
+      // Whoever reads this for every picture is not told of a change any more.
+      if (reduced.matches) return schedule();
       const dt = Math.min((now - (previous || now)) / 1000, .04);
       time += dt;
       previous = now;
@@ -141,7 +144,8 @@ export function createPortraits(subjects: readonly Subject[], ground: THREE.Colo
     close = cleanup;
     resize(); themeChange(); schedule();
     // An empty stage is not worth looking at, neither while somebody is on the way nor when he cannot come.
-    void cast.ready().then(() => { if (closed) return; schedule(); host.dataset.preview = set || person?.figure ? "ready" : "error"; });
+    // The very first drawing keeps the graphics card busy, and nobody should see that.
+    void cast.ready().then(breathe).then(breathe).then(() => { if (closed) return; schedule(); host.dataset.preview = set || person?.figure ? "ready" : "error"; });
     return cleanup;
   }
   return { show, close: () => close?.() };

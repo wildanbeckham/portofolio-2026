@@ -1,3 +1,4 @@
+import { ShaderChunk } from "three";
 import { ghostHead, ghostShines, ghostThins, ghostVertexHead } from "./ghost";
 import { mirror } from "./mirror";
 
@@ -8,6 +9,8 @@ import { mirror } from "./mirror";
  */
 /** As many different surfaces as one person may wear. The baker counts them. */
 export const surfaceLimit = 24;
+/** How many numbers along each edge the block of noise has, see clayNoise. */
+export const grainSize = 32;
 export const vertexHead = /* glsl */`
 attribute vec4 surface;
 uniform vec4 surfaces[${surfaceLimit}];
@@ -50,6 +53,7 @@ uniform float clayThin;
 uniform float clayHere;
 uniform float clayShine;
 uniform float clayTime;
+uniform sampler3D clayGrain;
 flat varying vec4 vClay;
 flat varying vec4 vTrim;
 varying float vEdge;
@@ -74,14 +78,10 @@ bool clayIs(float kind) { return kind == HAIR; }
 #else
 bool clayIs(float kind) { return kind != HAIR && abs(vClay.x - kind) < .5; }
 #endif
-// Value noise after Inigo Quilez, https://iquilezles.org
+// Value noise after Inigo Quilez, https://iquilezles.org. The random numbers lie ready in a small block that repeats, and the
+// graphics card blends between them by itself. Worked out here, eight for each call, they took longer to build than all the rest.
 float clayHash(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float clayNoise(vec3 x) {
-  vec3 i = floor(x), f = fract(x);
-  f = f * f * (3. - 2. * f);
-  return mix(mix(mix(clayHash(i), clayHash(i + vec3(1, 0, 0)), f.x), mix(clayHash(i + vec3(0, 1, 0)), clayHash(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(clayHash(i + vec3(0, 0, 1)), clayHash(i + vec3(1, 0, 1)), f.x), mix(clayHash(i + vec3(0, 1, 1)), clayHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
+float clayNoise(vec3 x) { vec3 i = floor(x), f = x - i; return textureLod(clayGrain, (i + f * f * (3. - 2. * f) + .5) / ${grainSize}., 0.).r; }
 float clayRow(float x) { float i = floor(x), f = x - i; return mix(clayHash(vec3(i, 3.1, 7.7)), clayHash(vec3(i + 1., 3.1, 7.7)), f * f * (3. - 2. * f)); }
 vec3 clayLinear(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
 
@@ -305,6 +305,11 @@ if (clayIs(EYE)) totalEmissiveRadiance += diffuseColor.rgb * clayShine;${ghostSh
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clayIs(GLOW) ? fogFactor * .4 : fogFactor);
 #endif`,
   lights_physical_pars_fragment: (original) => original + directLight,
+  // Three writes the whole calculation down once for every lamp in the world. Here it stands once, and skips the lamps that do not reach this far.
+  lights_fragment_begin: () => ShaderChunk.lights_fragment_begin.replace(/#pragma unroll_loop_start\s+for \( int i = 0; i < NUM_POINT_LIGHTS;[\s\S]*?#pragma unroll_loop_end/, `for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+    getPointLightInfo(pointLights[i], geometryPosition, directLight);
+    if (directLight.visible) RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  }`),
   lights_fragment_maps: () => /* glsl */`
 iblIrradiance += PI * claySky(transformNormalByInverseViewMatrix(geometryNormal, viewMatrix), 1.);
 radiance += clayMirror(geometryViewDir, geometryNormal, material.roughness);`,

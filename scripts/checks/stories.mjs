@@ -16,7 +16,7 @@ export async function expectStory(visitor, id, status, found, tracker) {
   assert.deepEqual([kept.status, kept.found.length], [status, found], "Progress is saved at once");
   return seen;
 }
-export const hears = (visitor, text) => visitor.until(`A notice says "${text}"`, ({ notices }) => notices.some((notice) => notice.includes(text)));
+export const hears = (visitor, text, timeout) => visitor.until(`A notice says "${text}"`, ({ notices }) => notices.some((notice) => notice.includes(text)), timeout);
 /** Without a keyboard the hint names the button instead of the key. */
 export function isHinted(visitor, text) {
   const expected = visitor.finger ? text.replace("Tekan E", "Tekan Interaksi") : text;
@@ -231,9 +231,10 @@ export const stories = {
       assert.equal(target, `quest:delivery:give:${index}`, "The arrow leads to whoever ordered");
       await isHinted(visitor, `Tekan E untuk memberikan bakso ke ${name}.`);
       await visitor.use();
+      // A notice goes by itself, so it is looked for before the long thanks.
+      await hears(visitor, `${index + 1} dari 3 pesanan.`);
       await visitor.until(`${name} says thank you`, ({ spoken, notices }) => [...spoken, ...notices].some((text) => text.includes(thanks[index])));
       await visitor.until("His hands are free again", ({ gauge }) => !gauge);
-      await hears(visitor, `${index + 1} dari 3 pesanan.`);
       if (index < 2) await expectStory(visitor, "delivery", "active", index + 1, `${index + 1} dari 3 pesanan`);
     }
     await expectStory(visitor, "delivery", "ready", 3, "Kembali ke Kang Ujang");
@@ -292,11 +293,14 @@ export const stories = {
     await expectStory(visitor, "horse", "active", 1, "Tuntun Angin ke perkemahan");
     await visitor.walk(({ goal }) => goal, { until: ({ goal, x, z }) => goal && Math.hypot(goal.x - x, goal.z - z) < 7 });
     // The last steps lead right to where Angin wants to stand. Whoever waits there is not shut in between him and the rail.
-    await visitor.walk({ x: 7.8, z: 13.8 }, { within: .25 });
-    await visitor.hold(["d"]);
-    // Without motion Angin stands there before he does.
-    await visitor.until("He walks up to the rail", ({ x, quests }) => options?.reduced ? quests.horse.status === "ready" : x > 11).finally(() => visitor.hold([]));
-    await hears(visitor, "Angin sudah sampai di perkemahan.");
+    const arrive = async () => {
+      await visitor.walk({ x: 7.8, z: 13.8 }, { within: .25 });
+      await visitor.hold(["d"]);
+      // Without motion Angin stands there before he does.
+      await visitor.until("He walks up to the rail", ({ x, quests }) => options?.reduced ? quests.horse.status === "ready" : x > 11).finally(() => visitor.hold([]));
+    };
+    // Word that Angin is home may come at any of these steps, and it does not stay for long.
+    await Promise.all([arrive(), hears(visitor, "Angin sudah sampai di perkemahan.", 20000)]);
     await expectStory(visitor, "horse", "ready", 1, "Kembali ke Raka");
     await sleep(3000);
     // He still makes room: whoever goes on gets past him. Without motion nobody stands in his place.

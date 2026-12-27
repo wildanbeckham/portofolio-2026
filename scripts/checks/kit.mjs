@@ -43,6 +43,19 @@ async function holdStill(page) {
   });
 }
 
+/** Counts the pictures, and the time in the game: however long a picture takes, there it is never more than .04 s. Runs in the page, first of all. */
+function keepTime() {
+  window.framesSeen = 0;
+  window.timeSeen = 0;
+  let last;
+  requestAnimationFrame(function count(time) {
+    window.framesSeen++;
+    window.timeSeen += Math.min(time - (last ?? time), 40) / 1000;
+    last = time;
+    requestAnimationFrame(count);
+  });
+}
+
 async function runPart(name, play) {
   let began = 0;
   let browser;
@@ -62,6 +75,7 @@ async function runPart(name, play) {
     page.once("close", () => { pages.delete(page); leave(); });
     if (listen) collectErrors(page, errors);
     await holdStill(page);
+    await page.addInitScript(keepTime);
     return page;
   }
   try {

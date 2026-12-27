@@ -10,6 +10,7 @@ export type Stand = ReturnType<typeof createStand>;
 export function createStand(style: Style, track: Track, gait: Gait, random: () => number) {
   const decay = createDecay();
   const weight = createFollower();
+  const curve = createFollower();
   const seeds = Array.from({ length: 8 }, () => random() * TAU);
   /** Small habits that make two people with the same style stand differently. */
   const lead = random() < .5 ? 0 : 1;
@@ -31,6 +32,8 @@ export function createStand(style: Style, track: Track, gait: Gait, random: () =
       const a = seeds[channel % 8];
       return Math.sin(time * (.61 + channel * .047) + a) * .6 + Math.sin(time * (1.37 + channel * .081) + a * 2.3) * .4;
     },
+    /** No curve is left to lean into. */
+    reset() { hold(curve, 0); },
     /** `busy` keeps the weight where it is, so nobody shuffles in the middle of a performance. */
     update(dt: number, busy: boolean) {
       if (!busy) wait -= dt * mix(.7, 1.2, clamp(style.energy - .3));
@@ -44,6 +47,8 @@ export function createStand(style: Style, track: Track, gait: Gait, random: () =
       const side = lead ? -1 : 1;
       idle = goal * side < -.3 && stand.weight * side < -.25 ? 1 : 0;
       const effort = gait.run;
+      // Turning on the run means leaning into the curve, like a rider: gradually, and no longer than the curve lasts.
+      follow(curve, clamp(gait.pace * track.spin / 9.8 * .85, -.22, .22) * ramp(gait.move), setDecay(decay, 14, 1, dt));
       stand.tired += (effort - stand.tired) * (1 - Math.exp(-dt / (effort > stand.tired ? 6 : 9)));
       breath = (breath + dt * mix(.21, .52, stand.tired)) % 1;
     },
@@ -83,8 +88,7 @@ export function createStand(style: Style, track: Track, gait: Gait, random: () =
       p.lean = -.104 * w * sideways;
       p.twist = -.055 * w;
       p.tilt = .022 * w + .012 * stand.noise(time, 7) * still;
-      // Turning on the run means leaning into the curve, like a rider.
-      const pull = clamp(gait.pace * track.turn / 9.8 * .85, -.22, .22) * ramp(gait.move);
+      const pull = curve.value;
       p.roll -= pull * .6;
       p.lean -= pull * .55;
       p.x += pull * .1;

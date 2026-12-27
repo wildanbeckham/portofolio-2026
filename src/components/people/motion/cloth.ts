@@ -67,7 +67,7 @@ export function createCloth(person: PersonSkeleton, rig: Rig, track: Track, seed
   const heels = new Float64Array(4);
   let backX = 0; let backZ = 1;
   /** The pace a cloak believes in: a game sets off in one frame, cloth needs a moment to be dragged along. */
-  let easeX = 0; let easeZ = 0; let spotX = 0; let spotZ = 0;
+  let easeX = 0; let easeZ = 0; let spotX = 0; let spotZ = 0; let spotYaw = 0;
   let time = seed * 3.7;
   let ready = false;
   /** 0 to 1 for those who float: their hair and cloth hardly weigh anything and wave about as if under water. */
@@ -241,10 +241,26 @@ export function createCloth(person: PersonSkeleton, rig: Rig, track: Track, seed
     item.y = item.jy + dy * cos + (az * dx - ax * dz) * sin;
     item.z = item.jz + dz * cos + ax * dy * sin + az * along;
   }
+  /** Whoever spins round takes the cloth with him, and most of its swing goes with that, or it would fold up and wrap itself around him. */
+  function spin(dt: number) {
+    const turned = wrap(track.yaw + track.facing - spotYaw);
+    const along = (turned - clamp(turned, -2 * dt, 2 * dt)) * .9;
+    if (!along) return;
+    const cos = Math.cos(along); const sin = Math.sin(along); const calm = Math.exp(-1.5 * Math.abs(along));
+    const x = easeX; easeX = x * cos + easeZ * sin; easeZ = easeZ * cos - x * sin;
+    for (const item of strands) {
+      const dx = item.gx - spotX; const dz = item.gz - spotZ; const jx = item.gjx - spotX; const jz = item.gjz - spotZ;
+      item.gx = spotX + dx * cos + dz * sin; item.gz = spotZ + dz * cos - dx * sin;
+      item.gjx = spotX + jx * cos + jz * sin; item.gjz = spotZ + jz * cos - jx * sin;
+      const { gvx, gvz } = item;
+      item.gvx = mix(track.vx, gvx * cos + gvz * sin, calm); item.gvz = mix(track.vz, gvz * cos - gvx * sin, calm); item.gvy *= calm;
+    }
+  }
   /** Bring everything that was left on the ground back into the person's space. */
   function arrive(dt: number) {
     const cos = Math.cos(track.yaw); const sin = Math.sin(track.yaw); const size = 1 / track.scale;
     if (dt > 1e-4) {
+      spin(dt);
       // Whatever a person could not do from one frame to the next, the cloth is simply taken along with.
       const vx = (track.x - spotX) / dt; const vz = (track.z - spotZ) / dt;
       const change = hypot(vx - easeX, vz - easeZ);
@@ -396,7 +412,7 @@ export function createCloth(person: PersonSkeleton, rig: Rig, track: Track, seed
         else for (const item of strands) { const o = joint(item); item.jx = at[o] + v[0]; item.jy = at[o + 1] + v[1]; item.jz = at[o + 2] + v[2]; fit(item); turn(item); }
       }
       leave();
-      spotX = track.x; spotZ = track.z;
+      spotX = track.x; spotZ = track.z; spotYaw = track.yaw + track.facing;
       for (const item of strands) relative(local, item.bone * 4, world, item.parent * 4, world, item.bone * 4);
     },
   };

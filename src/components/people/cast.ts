@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Action, MotionInput } from "./motion";
-import { breathe, createPerson, fetchPerson, preparePerson, type Figure } from "./sculpt";
+import { breathe, createPerson, fetchPerson, preparePerson, rehearse, type Figure } from "./sculpt";
 
 /** Somebody with a place in the world. The spot exists at once, the body comes when it has been loaded. */
 export type Person = {
@@ -25,11 +25,14 @@ type Stage = {
   onArrival: () => void;
   /** Nothing moves by itself right now. */
   still: () => boolean;
+  /** Nobody can see the stage yet, so nobody minds when the page is busy for a moment. */
+  hidden?: () => boolean;
 };
 type Guest = {
   urgent: boolean;
   /** Done as soon as there is somebody to set up, or nobody to wait for any more. */
   fetch: () => Promise<Guest>;
+  /** Done as soon as somebody else can be set up. He comes in by himself once his shaders have been built. */
   arrive: () => Promise<void>;
 };
 /** How long it takes a body to appear, in seconds. */
@@ -37,36 +40,33 @@ const entrance = .45;
 
 /** So many are downloaded and decoded while somebody else is being set up. */
 const ahead = 3;
-/** Of the urgent ones fewer, so that on a slow line the visitor and the statue in front of him do not wait for the guide at the other end of the map. */
-const first = 2;
 /** Small screens belong to devices with little memory, and show no more detail than half the picture has. */
 const isModest = () => window.matchMedia("(pointer: coarse), (max-width: 760px), (max-height: 480px)").matches;
 
-/** Everyone on a map, the urgent ones first. Bodies are set up one after the other, in steps so short that nobody sees the world stop. */
-export function createCast({ renderer, scene, camera, onArrival, still }: Stage) {
+/** Everyone on a map, the urgent ones first. Bodies are set up one after the other, and once the stage can be seen, in steps so short that nobody sees the world stop. */
+export function createCast({ renderer, scene, camera, onArrival, still, hidden = () => false }: Stage) {
   const guests: Guest[] = [];
   const figures: Figure[] = [];
   let night = false;
   let disposed = false;
   let working: Promise<void> | undefined;
-  let headstart: (() => void)[] = [];
+  let dismiss: (() => void) | undefined;
+  /** Everyone urgent, until he is there or cannot come. */
+  const awaiting: Promise<void>[] = [];
+  const pause = () => hidden() ? new Promise<void>((go) => setTimeout(go)) : breathe();
 
   async function work() {
     while (guests.length) {
-      const urgent = guests.some((guest) => guest.urgent);
-      if (!urgent) { headstart.forEach((run) => run()); headstart = []; }
       // Nobody else shares the line while the visitor still waits for the urgent ones. Whoever is here first comes in first, so a download that hangs holds nobody up.
-      const next = await Promise.race(guests.filter((guest) => guest.urgent === urgent).slice(0, urgent ? first : ahead).map((guest) => guest.fetch()));
+      const urgent = guests.some((guest) => guest.urgent);
+      const next = await Promise.race(guests.filter((guest) => guest.urgent === urgent).slice(0, ahead).map((guest) => guest.fetch()));
       if (disposed) return;
       guests.splice(guests.indexOf(next), 1);
       await next.arrive();
       if (disposed) return;
-      // The very first drawing keeps the graphics card busy. Whoever waits for ready() should not see that.
-      await breathe(); await breathe();
+      await pause(); await pause();
     }
     working = undefined;
-    headstart.forEach((run) => run());
-    headstart = [];
   }
 
   return {
@@ -82,34 +82,48 @@ export function createCast({ renderer, scene, camera, onArrival, still }: Stage)
       const small = !urgent && isModest();
       let parcel: ReturnType<typeof fetchPerson> | undefined;
       let pose: Parameters<Person["settle"]> = ["idle"];
+      let settled = () => {};
+      function missing(error: unknown) {
+        // The world goes on without him. Everything he says and does still works.
+        console.warn(`${name} could not come`, error);
+        awaited = false;
+        settled();
+      }
+      async function enter(made: Figure) {
+        await preparePerson(renderer, made, scene, camera, pause);
+        if (disposed) return;
+        figure = made;
+        // Whoever is moved every frame comes into view little by little.
+        if (!made.still && !still() && !hidden()) made.appear(here = 0);
+        root.add(made.root);
+        waiting.forEach((run) => run(made));
+        // Whatever has been put into the hands takes its place too.
+        made.motion.settle(...pose);
+        onArrival();
+        awaited = false;
+        settled();
+      }
       const guest: Guest = {
         urgent,
         /** Whether it worked shows when he arrives. */
         fetch: () => (parcel ??= fetchPerson(name, small)).then(() => guest, () => guest),
         async arrive() {
           try {
-            const made = await createPerson(renderer, name, { small, parcel });
+            const made = await createPerson(renderer, name, { small, parcel, pause });
             if (disposed) { made.dispose(); return; }
+            figures.push(made);
             made.setNight(night);
             made.motion.settle(...pose);
-            await preparePerson(renderer, made, scene, camera);
-            if (disposed) { made.dispose(); return; }
-            figures.push(figure = made);
-            // Whoever is moved every frame comes into view little by little.
-            if (!made.still && !still()) made.appear(here = 0);
-            root.add(made.root);
-            waiting.forEach((run) => run(made));
-            // Whatever has been put into the hands takes its place too.
-            made.motion.settle(...pose);
-            onArrival();
-          } catch (error) {
-            // The world goes on without him. Everything he says and does still works.
-            console.warn(`${name} could not come`, error);
-          }
-          awaited = false;
+            enter(made).catch(missing);
+          } catch (error) { missing(error); }
         },
       };
       guests.push(guest);
+      if (urgent) {
+        awaiting.push(new Promise((done) => { settled = done; }));
+        // The line is free while the page still builds the land.
+        void guest.fetch();
+      }
       working ??= Promise.resolve().then(work);
       return {
         root,
@@ -128,8 +142,10 @@ export function createCast({ renderer, scene, camera, onArrival, still }: Stage)
       };
     },
     /** Settles when everyone urgent who has been invited so far is there, or cannot come. */
-    ready: () => new Promise<void>((done) => { if (working) headstart.push(done); else done(); }),
+    ready: () => Promise.all(awaiting),
+    /** Has the shaders built that everybody needs in a world with so many lamps, before anybody is there. */
+    rehearse(lamps: number) { dismiss = rehearse(renderer, camera, lamps); },
     setNight(on: boolean) { night = on; figures.forEach((figure) => figure.setNight(on)); },
-    dispose() { disposed = true; headstart.forEach((run) => run()); figures.forEach((figure) => figure.dispose()); figures.length = 0; },
+    dispose() { disposed = true; dismiss?.(); figures.forEach((figure) => figure.dispose()); figures.length = 0; },
   };
 }

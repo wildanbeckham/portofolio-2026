@@ -90,7 +90,7 @@ export function createMeadowLife(kit: Toolkit): Life {
   const cook = society.createKeeper({ id: "cook", person: cast.invite("cook"), top: 1.85, at: cookSpot, facing: cookSpot.facing, turns: .8, does: () => "stir" });
 
   // The contact guide: the captain of the field, with a tall standard and a letter of service.
-  const chief = cast.invite("captain", true);
+  const chief = cast.invite("captain");
   const captain = society.createKeeper({ id: "captain", person: chief, top: 2.1, at: shrine, facing: -.5, turns: Math.PI, does: () => "look" });
 
   const folk = createFolk({ cook: () => cook, knight: () => residents[0], ranger: () => residents[2], bard: () => residents[3], squire: () => residents[4] });

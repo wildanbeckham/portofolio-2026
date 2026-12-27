@@ -159,7 +159,7 @@
 }
 
 /* Nobody presses E on a touch screen. */
-@media (hover: none) and (pointer: coarse) { .hud-bubble kbd { display: none; } .talk-replies button { padding-inline: 20px; } }
+@media (pointer: coarse) { .hud-bubble kbd { display: none; } .talk-replies button { padding-inline: 20px; } }
 
 /* While someone talks, the picture belongs to them. */
 .game-fullscreen:has(.hud-bubble) .world-guide { opacity: 0; }

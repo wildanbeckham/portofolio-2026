@@ -5,6 +5,7 @@ import { questCopy } from "@/data/quests";
 import { maps } from "@/components/maps";
 import { createMound, outlook } from "@/components/mound";
 import { createCast } from "@/components/people/cast";
+import { breathe } from "@/components/people/sculpt";
 import { createPlinth } from "@/components/plinth";
 import { createPortals } from "@/components/portals";
 import { createPortraits, type Pose } from "@/components/portrait";
@@ -20,6 +21,8 @@ import { bake, eyeLevel, type Creature, type Land, type Point, type Resident, ty
 
 const keys = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " "]);
 const ember = new THREE.Color("#ffb066");
+/** On a slow line the world opens after this many milliseconds, and whoever is still on the way comes later. */
+const patience = 8000;
 
 export type GameWorld = ReturnType<typeof createGameWorld>;
 
@@ -78,6 +81,32 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
   let shadowTick = 0;
   let reports = 0;
   scene.add(sun, sun.target);
+  let disposed = false;
+  /** The visitor can see the world. Until then nothing is drawn: the first picture would ask for one shader after the other, and the page would stand still. */
+  let open = false;
+  // People take longest, so they come first: while the page builds the land, their shaders are built and the visitor and the hero are downloaded.
+  const cast = createCast({
+    renderer, scene, camera, still: () => reduced.matches, hidden: () => !open,
+    onArrival() {
+      dirty = true;
+      // At rest nobody poses the newcomer, nor what he holds.
+      if (reduced.matches) life.settle(player.position);
+      if (paused) render();
+    },
+  });
+  cast.rehearse(map.lamps);
+  const { visitor, root: player, ...figure } = createVisitor(cast, {
+    isKnight: isMeadow, start: spawn, still: () => reduced.matches, onBusy: clearInput, touch() { dirty = true; },
+  });
+  /** Who this place is about. */
+  const hero: Pose = isMeadow
+    ? { name: "resting-knight", act: "sit", at: [0, .38, 0], turn: outlook, scale: 1.28 }
+    : { name: "statue", act: "idle", at: [0, .99, 0], turn: 0, scale: 1.2 };
+  const monument = cast.invite(hero.name, true);
+  monument.root.position.set(...hero.at);
+  monument.root.rotation.y = hero.turn;
+  monument.root.scale.setScalar(hero.scale);
+  monument.settle(hero.act);
   const land: Land = map.createLand(scene, {
     trails: map.trails.map((trail) => [...trail]),
     clearings: [...stations.map(({ x, z }) => ({ x, z, r: 3 })), { ...spawn, r: 2.6 }, { x: mill.x, z: mill.z, r: 3.2 }, ...map.clearings],
@@ -117,7 +146,6 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
     for (let strip = 0; strip < 4; strip++) if (!mill.ruined || strip !== i) box(mill.ruined ? .3 - (strip + i) % 3 * .06 : .34, .15, .045, pale, .13, .6 + strip * .19, .04, blade);
   }
   bake(windmill);
-  let disposed = false;
   const portals = createPortals({ scene, mesh, box, glow }, stations, map.portal, { dark, pale, accent });
   obstacles.push(...portals.obstacles);
   materials.push(...portals.materials);
@@ -125,33 +153,12 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
   const orbit = portals.gates[1]?.orbit;
   host.dataset.windmill = `${windmill.position.x},${windmill.position.z}`;
 
-  const cast = createCast({
-    renderer, scene, camera, still: () => reduced.matches,
-    onArrival() {
-      dirty = true;
-      // At rest nobody poses the newcomer, nor what he holds.
-      if (reduced.matches) life.settle(player.position);
-      if (paused) render();
-    },
-  });
-  const { visitor, root: player, ...figure } = createVisitor(cast, {
-    isKnight: isMeadow, start: spawn, still: () => reduced.matches, onBusy: clearInput, touch() { dirty = true; },
-  });
   // The lantern he carries through the swamp. On the meadow the sky is enough.
   const lantern = map.day.lantern ? new THREE.PointLight(0xffcf94, map.day.lantern, 10, 1.7) : null;
   if (lantern) scene.add(lantern);
 
   const altar = new THREE.Group();
   scene.add(altar);
-  /** Who this place is about. */
-  const hero: Pose = isMeadow
-    ? { name: "resting-knight", act: "sit", at: [0, .38, 0], turn: outlook, scale: 1.28 }
-    : { name: "statue", act: "idle", at: [0, .99, 0], turn: 0, scale: 1.2 };
-  const monument = cast.invite(hero.name, true);
-  monument.root.position.set(...hero.at);
-  monument.root.rotation.y = hero.turn;
-  monument.root.scale.setScalar(hero.scale);
-  monument.settle(hero.act);
   const plinth = isMeadow ? null : createPlinth({ mesh, material }, altar, { stone, pale });
   if (plinth) bake(altar, [plinth.name]); else createMound(altar, (value) => materials.push(value));
   obstacles.push({ x: 0, z: 0, r: 1.8 });
@@ -191,6 +198,21 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
   const isOpen = (x: number, z: number) => land.canWalk(x, z) && !obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.r);
   /** People and animals are solid too, but how close they let him come is negotiable. */
   const canMove = (x: number, z: number, berth = .4) => isOpen(x, z) && !life.isBlocked(x, z, player.position, berth);
+  /** Where a step leads: round things turn him aside, so he brushes past a tree instead of sticking to it. */
+  function past(x: number, z: number): Point {
+    const thing = obstacles.find((o) => Math.hypot(x - o.x, z - o.z) < o.r);
+    if (!thing) return { x, z };
+    // A hair beyond the rim, or rounding could leave him just inside.
+    const out = (thing.r + .001) / (Math.hypot(x - thing.x, z - thing.z) || 1);
+    return { x: thing.x + (x - thing.x) * out, z: thing.z + (z - thing.z) * out };
+  }
+  /** How much of a step there is room for. With all or nothing he would stop and go behind whoever walks more slowly, and be thrown about by it. */
+  function room(dx: number, dz: number, berth?: number) {
+    const { x, z } = player.position;
+    let part = 1;
+    while (part > .05 && !canMove(x + dx * part, z + dz * part, berth)) part /= 2;
+    return part > .05 ? part : 0;
+  }
   // The shade under him, dark between his feet and gone at arm's length.
   const shade = new THREE.RingGeometry(0, .56, 28, 5).rotateX(-Math.PI / 2);
   shade.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: shade.attributes.position.count }, (_, i) => {
@@ -204,6 +226,8 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
   shadow.castShadow = false;
 
   const pressed = new Set<string>();
+  /** How the thumb leans on the stick of a phone: to the right and toward the visitor, both together 1 at most. */
+  const stick = { x: 0, y: 0 };
   /** Where the visitor is trying to go: one unit long, or zero. */
   const wish = { x: 0, z: 0 };
   const pointer = new THREE.Vector2();
@@ -232,6 +256,8 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
   let dirty = true;
   /** What changes in this picture may only show in the next one. */
   let again = false;
+  /** Whether motion was off in the last picture. */
+  let calm = reduced.matches;
   let lanternPower: number = map.day.lantern;
 
   const quests = createQuests(mapId, {
@@ -260,7 +286,7 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
   /** `dt` is how much time has passed since the last picture, for whatever slides on the screen. */
   function render(dt = 0) {
     // A picture that was lost cannot come back: what the people are made of was let go once it had been drawn.
-    if (!disposed && !contextLost) {
+    if (open && !disposed && !contextLost) {
       // Keep the shadow area centered on the visitor; whole steps prevent shimmering edges.
       sun.target.position.set(Math.round(player.position.x / 2) * 2, 0, Math.round(player.position.z / 2) * 2 - 3);
       sun.position.copy(sun.target.position).add(sunOffset);
@@ -283,7 +309,8 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
     host.dataset.fauna = JSON.stringify(fauna);
     host.dataset.portalTime = String(orbit?.rotation.z);
   }
-  function clearInput() { pressed.clear(); }
+  /** He stands still at once. A key that is held on reports again by itself, and so does a thumb on the stick, which is never quite still. */
+  function clearInput() { pressed.clear(); stick.x = stick.y = 0; figure.halt(); }
   function detectStation() {
     const next = stations.findIndex((station) => flat(player.position, station) < station.reach);
     if (next !== nearby || dirty) {
@@ -346,32 +373,46 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
     const dt = Math.min((time - (lastTime || time)) / 1000, .04);
     lastTime = time;
     elapsed += dt;
+    // Asked here, because Chrome never reports a change to somebody who has read it already.
+    if (calm !== reduced.matches) {
+      calm = reduced.matches;
+      // Whoever was on his way stops for good now, and not in the middle of a step.
+      if (calm) life.settle(player.position);
+      dirty = true;
+    }
     if (!reduced.matches) {
       weatherTime += dt;
       rotor.rotation.z = -weatherTime * .35;
       // Uneven flicker, like a flame in damp air.
       if (lantern) lantern.intensity = lanternPower * (1 + Math.sin(weatherTime * 9) * .06 + Math.sin(weatherTime * 23.7) * .05);
     }
-    const right = Number(pressed.has("d") || pressed.has("arrowright")) - Number(pressed.has("a") || pressed.has("arrowleft"));
-    const forward = Number(pressed.has("s") || pressed.has("arrowdown")) - Number(pressed.has("w") || pressed.has("arrowup"));
+    const free = Number(!figure.isBusy());
+    const right = stick.x * free + Number(pressed.has("d") || pressed.has("arrowright")) - Number(pressed.has("a") || pressed.has("arrowleft"));
+    const forward = stick.y * free + Number(pressed.has("s") || pressed.has("arrowdown")) - Number(pressed.has("w") || pressed.has("arrowup"));
     const length = Math.hypot(right, forward);
     // Match movement to the camera's screen axes; normalize diagonal speed.
     wish.x = length && (right * .91 + forward * .41) / length;
     wish.z = length && (-right * .41 + forward * .91) / length;
-    if (length) {
-      const dx = wish.x * dt * 4;
-      const dz = wish.z * dt * 4;
+    const { x: dx, z: dz } = figure.stride(wish, Math.min(length, 1), dt);
+    if (dx || dz) {
       const { x, z } = player.position;
-      if (canMove(x + dx, z)) player.position.x += dx;
-      if (canMove(player.position.x, z + dz)) player.position.z += dz;
-      // Wedged between somebody and something round, neither axis alone leads anywhere: take the step as a whole, and they give way a little.
-      if (player.position.x === x && player.position.z === z && canMove(x + dx, z + dz, .15)) player.position.set(x + dx, player.position.y, z + dz);
-      figure.head(Math.atan2(dx, dz));
+      const end = past(x + dx, z + dz);
+      if (canMove(end.x, end.z)) Object.assign(player.position, end);
+      else {
+        player.position.x += dx * room(dx, 0);
+        player.position.z += dz * room(0, dz);
+        // Wedged between somebody and something round, neither axis alone leads anywhere: take the step as a whole, and they give way a little.
+        if (player.position.x === x && player.position.z === z) {
+          const part = room(dx, dz, .15);
+          player.position.x += dx * part;
+          player.position.z += dz * part;
+        }
+      }
       // One step sounds for every unit walked, never in the air.
       if (player.position.y === 0) walked += Math.hypot(player.position.x - x, player.position.z - z);
       if (walked > .97) { walked = 0; sound.play("step"); }
-      if (practice < 10 && (practice += dt) >= 10) host.dataset.practised = "true";
     }
+    if (length && practice < 10 && (practice += dt) >= 10) host.dataset.practised = "true";
     if (player.position.y > 0 || velocityY > 0) {
       dirty = true;
       velocityY = figure.glides() ? Math.max(-1.7, velocityY - (velocityY > 0 ? 9 : 4) * dt) : velocityY - 12 * dt;
@@ -394,6 +435,7 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
     listen();
     updateCamera(reduced.matches, dt);
     host.dataset.playerX = player.position.x.toFixed(3);
+    host.dataset.playerTurn = player.rotation.y.toFixed(3);
     host.dataset.playerZ = player.position.z.toFixed(3);
     host.dataset.playerY = player.position.y.toFixed(3);
     if (!reduced.matches || length || velocityY || dirty) render(dt);
@@ -403,7 +445,7 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
   function schedule() {
     lastTime = 0;
     clearInput();
-    renderer.setAnimationLoop(!contextLost && !paused && visible && !document.hidden ? frame : null);
+    renderer.setAnimationLoop(open && !contextLost && !paused && visible && !document.hidden ? frame : null);
   }
   function resize() {
     const { width, height } = host.getBoundingClientRect();
@@ -450,13 +492,6 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
     dirty = true;
     render();
   }
-  function motionChange() {
-    // Whoever was on his way stops for good now, and not in the middle of a step.
-    if (reduced.matches) life.settle(player.position);
-    dirty = true;
-    updateCamera(true);
-    render();
-  }
   function lostContext(event: Event) { event.preventDefault(); contextLost = true; renderer.setAnimationLoop(null); clearInput(); quests.interrupt(); sound.scene(null); onError(); }
   function lookAway() { away = true; clearInput(); }
   function lookBack() { away = false; }
@@ -471,11 +506,18 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
   window.addEventListener("blur", lookAway);
   for (const type of ["focus", "pointerdown", "keydown"]) window.addEventListener(type, lookBack);
   document.addEventListener("visibilitychange", schedule);
-  reduced.addEventListener("change", motionChange);
   renderer.domElement.addEventListener("webglcontextlost", lostContext);
   resize();
   themeChange();
-  schedule();
+  // Asked for all at once, the shaders of the land are built side by side.
+  const opening = Promise.race([Promise.all([renderer.compileAsync(scene, camera), cast.ready()]), new Promise((go) => setTimeout(go, patience))]).then(async () => {
+    if (disposed) return;
+    open = dirty = true;
+    schedule();
+    render();
+    // The very first drawing keeps the graphics card busy, and nobody should see that.
+    await breathe(); await breathe();
+  });
 
   function jump() {
     if (!paused && visible && !figure.isBusy() && player.position.y === 0) { velocityY = 4.4; dirty = true; sound.play("jump"); }
@@ -485,8 +527,8 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
     { star: { name: service.name, act: isMeadow ? "wave" : "beckon", at: [0, 0, 0], turn: 0, scale: 1 }, frame: isMeadow ? [2.1, 3.3, 1.5] : [1.7, 2.6, 1.14] },
   ], isMeadow ? 0x4a4438 : 0x354e40, reduced);
   return {
-    /** Settles when the visitor and whoever he meets first are there. */
-    ready: cast.ready,
+    /** Settles when there is something to see. */
+    ready: () => opening,
     /** Show what belongs to a section on a stage of its own. Returns how to put it away. */
     preview: portraits.show,
     setKey(key: string, down: boolean) {
@@ -498,6 +540,12 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
         pressed.add(key);
       }
       return true;
+    },
+    steer(x: number, y: number) {
+      // Only when he sets off or stops: the thumb moves in every picture, and would ask for all the shadows every time.
+      if (!(x || y) !== !(stick.x || stick.y)) dirty = true;
+      stick.x = x;
+      stick.y = y;
     },
     jump,
     clearInput,
@@ -511,10 +559,10 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
     },
     // What changed behind a dialog reaches the camera and the visitor in the next picture, and the signs in the one after.
     pause(value: boolean) { paused = value; if (value) quests.hush(); else dirty = again = true; schedule(); },
-    reset() { quests.interrupt(); player.position.set(spawn.x, 0, spawn.z); figure.head(0); velocityY = 0; enteredPortal = -1; clearInput(); pointerLeave(); dirty = true; detectStation(); updateCamera(true); render(); },
+    reset() { quests.interrupt(); figure.place(spawn.x, spawn.z, 0); velocityY = 0; enteredPortal = -1; clearInput(); pointerLeave(); dirty = true; detectStation(); updateCamera(true); render(); },
     leavePortal() {
       const station = stations[enteredPortal];
-      if (station) player.position.set(station.x, 0, station.z + 1.3);
+      if (station) figure.place(station.x, station.z + 1.3);
       enteredPortal = -1;
       velocityY = 0;
       clearInput();
@@ -527,8 +575,7 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
       const station = stations[index];
       if (!station) return;
       quests.interrupt();
-      player.position.set(station.x, 0, station.z + station.approach);
-      figure.head(Math.PI);
+      figure.place(station.x, station.z + station.approach, Math.PI);
       velocityY = 0;
       clearInput();
       dirty = true;
@@ -544,7 +591,6 @@ export function createGameWorld(mapId: MapId, { host, hint, labels, bubbles }: W
       host.removeEventListener("pointermove", pointerMove); host.removeEventListener("pointerleave", pointerLeave);
       window.removeEventListener("blur", lookAway); document.removeEventListener("visibilitychange", schedule);
       for (const type of ["focus", "pointerdown", "keydown"]) window.removeEventListener(type, lookBack);
-      reduced.removeEventListener("change", motionChange);
       renderer.domElement.removeEventListener("webglcontextlost", lostContext);
       sound.scene(null);
       quests.dispose();

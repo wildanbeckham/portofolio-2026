@@ -1,13 +1,13 @@
 // Does everything on the screen have a place of its own?
 import assert from "node:assert/strict";
 
-export const sizes = [[320, 740], [390, 844], [768, 900], [1024, 768], [1440, 900], [844, 390]];
+export const sizes = [[320, 740], [390, 844], [768, 900], [1024, 768], [1440, 900], [1366, 625], [844, 390], [667, 375]];
 
 /** All parts of the HUD that can be seen right now, as named boxes. Runs in the page. */
 function visibleBoxes() {
   const parts = {
     name: ".world-header h1", tool: ".world-tools button", objective: ".world-objective", tracker: ".quest-tracker", notice: ".notice", label: ".world-portal-labels button",
-    hint: ".game-hint", arrow: ".game-dpad button", instructions: ".game-instructions", action: ".game-action-buttons button", panel: ".hud-bubble", menu: ".world-shortcuts", pause: ".game-pause-label",
+    hint: ".game-hint", arrow: ".game-dpad button", stick: ".game-stick", instructions: ".game-instructions", action: ".game-action-buttons button", panel: ".hud-bubble", menu: ".world-shortcuts", pause: ".game-pause-label",
   };
   return Object.entries(parts).flatMap(([name, selector]) => Array.from(document.querySelectorAll(selector))
     .filter((node) => node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && node.getClientRects().length)

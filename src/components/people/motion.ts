@@ -105,7 +105,7 @@ export function createMotion(person: PersonSkeleton, options: Partial<MotionStyl
     const height = Math.max(input.height ?? 0, 0) || 0;
     track.update(dt, speed, input.turn, height);
     const fromNothing = track.moved || still;
-    if (fromNothing) { gait.reset(); gaze.reset(); air.reset(); }
+    if (fromNothing) { gait.reset(); stand.reset(); gaze.reset(); air.reset(); }
     const adult = unit * track.scale;
     const moving = speed > .05;
     gait.update(dt, speed, track.scale);

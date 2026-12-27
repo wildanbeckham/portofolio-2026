@@ -100,11 +100,11 @@ export function createTalk({ life, visitor, shot, still, touch }: StoryStage, st
     }
     return best;
   }
-  /** How directly the visitor looks at something: 1 is straight ahead, -1 behind his back. */
+  /** How directly the visitor turns to something: 1 is straight ahead, -1 behind his back. */
   function regard({ x, z }: Point) {
     const dx = x - visitor.position.x;
     const dz = z - visitor.position.z;
-    return (Math.sin(visitor.facing) * dx + Math.cos(visitor.facing) * dz) / (Math.hypot(dx, dz) || 1);
+    return (Math.sin(visitor.aim) * dx + Math.cos(visitor.aim) * dz) / (Math.hypot(dx, dz) || 1);
   }
 
   return {

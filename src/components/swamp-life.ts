@@ -157,7 +157,7 @@ export function createLife(kit: Toolkit): Life {
   bake(bank, fish.map(({ root }) => root));
 
   // The contact guide: a ferryman of the swamp. Whoever comes near is waved over.
-  const ferryman = cast.invite("ferryman", true);
+  const ferryman = cast.invite("ferryman");
   const guide = society.createKeeper({ id: "ferryman", person: ferryman, top: 2.2, at: altar, facing: -.3, turns: Math.PI, does: () => "look" });
 
   const dwellers = createDwellers({ seller: () => seller, fisherman: () => fisherman, shaman: () => residents[2] }, stall.seats);

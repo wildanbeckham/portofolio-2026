@@ -65,6 +65,9 @@ export async function fetchSculpt(url: string, small = false): Promise<Parcel> {
   return { header, shape: bytes, bump: bumpImage, color: colorImage };
 }
 
+/** Bytes as the real numbers they are in the shader. When it gets them as bytes, Windows builds the shader a second time, in the middle of the first drawing. */
+const real = (bytes: Uint8Array) => new THREE.BufferAttribute(Float32Array.from(bytes), 4);
+
 /** Unfolds the mesh: about ten milliseconds of work, a few times that for the first person. `pause` is where others may do theirs. */
 export async function unfoldSculpt({ header, shape, bump, color }: Parcel, pause = async () => {}): Promise<Sculpt> {
   const mesh = unpack(header, shape), { position, normal, uv, skinIndex, skinWeight, surface } = mesh;
@@ -78,9 +81,9 @@ export async function unfoldSculpt({ header, shape, bump, color }: Parcel, pause
   geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 4, true));
   geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   if (!header.still) {
-    geometry.setAttribute("skinIndex", new THREE.BufferAttribute(skinIndex, 4));
+    geometry.setAttribute("skinIndex", real(skinIndex));
     geometry.setAttribute("skinWeight", new THREE.BufferAttribute(skinWeight, 4, true));
   }
-  geometry.setAttribute("surface", new THREE.BufferAttribute(surface, 4));
+  geometry.setAttribute("surface", real(surface));
   return { header, geometry, bump, color };
 }

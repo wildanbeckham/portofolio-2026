@@ -135,6 +135,9 @@ export function createFeet(rig: Rig, track: Track, gait: Gait) {
   function carry(foot: Foot, kick: number, clear: number, fold: number, wide: number) {
     const k = unit * track.scale;
     const { u, toYaw, toPitch: pitch } = foot;
+    // Off the ground a foot comes round with its leg.
+    const body = track.yaw + track.facing;
+    foot.fromYaw = body + clamp(wrap(foot.fromYaw - body), -.75, .75);
     const heading = foot.fromYaw + wrap(toYaw - foot.fromYaw) * ramp(u, .05, .9);
     const ahead = rollAhead(pitch) * k;
     const toX = foot.toX + Math.sin(toYaw) * ahead;
@@ -166,7 +169,7 @@ export function createFeet(rig: Rig, track: Track, gait: Gait) {
     const speed = hypot(track.vx, track.vz);
     if (foot.down) {
       const far = hypot(foot.ax - track.lagX, foot.az - track.lagZ);
-      const lost = far > (rig.lengths.thigh + rig.lengths.shin) * .72 && own > .1;
+      const lost = far > (rig.lengths.thigh + rig.lengths.shin) * mix(.72, .62, gait.run) && own > .1;
       if ((own >= gait.duty && !wrapped) || lost) lift(foot, .3);
       else {
         foot.slack *= Math.exp(-dt * 14);
@@ -180,7 +183,7 @@ export function createFeet(rig: Rig, track: Track, gait: Gait) {
     foot.u += (1 - foot.u) * clamp(moved / Math.max(left + moved, 1e-6));
     const time = Math.min(left / Math.max(rate, .2), .5);
     // Aim for where the hips will be when the foot comes down.
-    const yaw = track.yaw + track.facing * Math.exp(-time * 10) + track.turn * time * .6;
+    const yaw = track.yaw + track.facing * Math.exp(-time * 10) + clamp(track.spin * time * .6, -.35, .35);
     const dirX = speed > .05 ? track.vx / speed : Math.sin(yaw);
     const dirZ = speed > .05 ? track.vz / speed : Math.cos(yaw);
     const k = unit * track.scale;
@@ -298,10 +301,10 @@ export function createFeet(rig: Rig, track: Track, gait: Gait) {
         const own = (gait.phase + (foot.side ? .5 : 0)) % 1;
         const here = ((foot.x - track.x) * track.vx + (foot.z - track.z) * track.vz) / speed;
         // In a tight turn a foot is left to the side rather than behind, which is no reason to hurry.
-        const swung = Math.abs(track.turn) * own / Math.max(gait.rate, .2);
+        const swung = Math.abs(track.spin) * own / Math.max(gait.rate, .2);
         if (own < gait.duty) late = Math.max(late, (gait.front - own * gait.stride - here) * (1 - ramp(swung, .3, 1.2)));
       }
-      rate = clamp(gait.rate * (1 + 2.6 * late / gait.stride) * gait.hurry, 0, 2.5);
+      rate = clamp(gait.rate * (1 + mix(2.6, 4.2, gait.run) * late / gait.stride) * gait.hurry, 0, mix(2.5, 3.5, gait.run));
       const before = gait.phase;
       gait.phase = (gait.phase + rate * dt) % 1;
       step(left, before, dt);

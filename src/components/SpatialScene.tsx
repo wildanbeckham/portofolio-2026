@@ -4,6 +4,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowsClockwise, Compass, Ma
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { navLinks, profile } from "@/data/content";
 import { mapInfo, mapOrder, type MapId } from "@/data/maps";
+import { ActionButton } from "@/components/hud/ActionButton";
 import { Conversation } from "@/components/hud/Conversation";
 import { Journal } from "@/components/hud/Journal";
 import { JournalButton } from "@/components/hud/JournalButton";
@@ -13,8 +14,10 @@ import { MelodyPad } from "@/components/hud/MelodyPad";
 import { Modal } from "@/components/hud/Modal";
 import { Notices } from "@/components/hud/Notices";
 import { Objective } from "@/components/hud/Objective";
+import { useOtherHand } from "@/components/hud/other-hand";
 import { QuestTracker } from "@/components/hud/QuestTracker";
 import { SoundToggle } from "@/components/hud/SoundToggle";
+import { Stick } from "@/components/hud/Stick";
 import { setMap, useMap } from "@/components/map-store";
 import { clearMoment, leaveConversation, leaveMelody, useConversation, useMelody } from "@/components/quest-store";
 import { sound } from "@/components/sound";
@@ -37,8 +40,9 @@ function portraitFor(index: number, map: MapId) {
 }
 
 type Status = "loading" | "ready" | "error";
-/** On a slow line the world opens after this many milliseconds, and whoever is still on the way comes later. */
-const patience = 8000;
+// The biggest part is on its way before the page has come to life. Whoever asks again while it comes gets the same one.
+if (typeof window !== "undefined") import("@/components/game-world").catch(() => {});
+
 /** A click on a button leaves the focus with the world: losing it lets go of every key, and the space bar would press that button again instead of jumping. */
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
@@ -69,6 +73,7 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const notebook = useRef<HTMLDialogElement>(null);
   const game = useRef<GameWorld | null>(null);
+  const otherHand = useOtherHand();
   const [status, setStatus] = useState<Status>("loading");
   const [paused, setPaused] = useState(false);
   const [active, setActive] = useState<number | null>(null);
@@ -122,7 +127,7 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
       world = createGameWorld(map, { host: viewport.current, hint: hint.current, labels: labels.current, bubbles: bubbles.current }, openPortal, () => { clearMoment(); setStatus("error"); });
       game.current = world;
       world.pause(!!dialog.current?.open || !!notebook.current?.open);
-      return Promise.race([world.ready(), new Promise((go) => setTimeout(go, patience))]).then(() => { if (!disposed) setStatus((now) => now === "loading" ? "ready" : now); });
+      return world.ready().then(() => { if (!disposed) setStatus((now) => now === "loading" ? "ready" : now); });
     }).catch(() => { if (!disposed) setStatus("error"); });
     // The world goes first: it knows that a talk it ends has not been heard to the end.
     return () => { disposed = true; world?.dispose(); clearMoment(); game.current = null; };
@@ -182,7 +187,7 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
   }
 
   return (
-    <div className="game-exhibit game-fullscreen" data-status={status} data-map={map} data-paused={halted}
+    <div className="game-exhibit game-fullscreen" data-status={status} data-map={map} data-paused={halted} {...otherHand}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) game.current?.clearInput(); }}>
       <div ref={viewport} className="game-viewport" tabIndex={status === "ready" ? 0 : -1} role="group" aria-label="Dunia 3D, kendalikan pengembara" aria-describedby="game-instructions"
         onPointerDown={focusGame}
@@ -219,19 +224,22 @@ export function SpatialScene({ children }: { children: ReactNode[] }) {
       <div className="world-bottom" data-away={engaged}>
         <p ref={hint} className="game-hint" role="status">{info.hint}</p>
         <div className="game-control-bar" onMouseDown={keepFocus}>
-          <div className="game-dpad" role="group" aria-label="Kontrol gerakan">
-            {directions.map(({ key, label, icon: Icon }) => <button type="button" key={key} aria-label={label} disabled={status !== "ready" || paused}
-              onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); game.current?.setKey(key, true); }}
-              onPointerUp={(event) => { game.current?.setKey(key, false); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
-              onPointerCancel={() => game.current?.setKey(key, false)} onLostPointerCapture={() => game.current?.setKey(key, false)}
-              onKeyDown={(event) => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); game.current?.setKey(key, true); } }}
-              onKeyUp={() => game.current?.setKey(key, false)} onBlur={() => game.current?.setKey(key, false)}><Icon size={18} /></button>)}
+          {/* A touch screen shows the stick, everything else the arrows. */}
+          <div className="game-pad">
+            <Stick disabled={status !== "ready" || paused} onLean={(x, y) => game.current?.steer(x, y)} />
+            <div className="game-dpad" role="group" aria-label="Kontrol gerakan">
+              {directions.map(({ key, label, icon: Icon }) => <button type="button" key={key} aria-label={label} disabled={status !== "ready" || paused}
+                onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); game.current?.setKey(key, true); }}
+                onPointerUp={(event) => { game.current?.setKey(key, false); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
+                onPointerCancel={() => game.current?.setKey(key, false)} onLostPointerCapture={() => game.current?.setKey(key, false)}
+                onKeyDown={(event) => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); game.current?.setKey(key, true); } }}
+                onKeyUp={() => game.current?.setKey(key, false)} onBlur={() => game.current?.setKey(key, false)}><Icon size={18} /></button>)}
+            </div>
           </div>
           <p id="game-instructions" className="game-instructions">Langsung gunakan keyboard untuk bermain<br /><kbd>WASD / ↑ ↓ ← →</kbd> berjalan&ensp;·&ensp;<kbd>Space</kbd> lompat<br /><kbd>E</kbd> interaksi&ensp;·&ensp;<kbd>J</kbd> jurnal&ensp;·&ensp;<kbd>Esc</kbd> jeda</p>
-          {/* A second finger never makes a click while the first one holds an arrow, so it acts as soon as it lands. */}
           <div className="game-action-buttons">
-            <button type="button" disabled={status !== "ready" || paused} onPointerDown={(event) => { if (!event.isPrimary) game.current?.jump(); }} onClick={() => game.current?.jump()}>Lompat <kbd>Space</kbd></button>
-            <button type="button" disabled={status !== "ready" || paused} onPointerDown={(event) => { if (!event.isPrimary) game.current?.interact(); }} onClick={() => game.current?.interact()}>Interaksi <kbd>E</kbd></button>
+            <ActionButton disabled={status !== "ready" || paused} onAct={() => game.current?.jump()}>Lompat <kbd>Space</kbd></ActionButton>
+            <ActionButton disabled={status !== "ready" || paused} onAct={() => game.current?.interact()}>Interaksi <kbd>E</kbd></ActionButton>
           </div>
         </div>
         <nav className="world-shortcuts" aria-label="Akses cepat portfolio">

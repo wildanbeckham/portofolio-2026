@@ -157,6 +157,8 @@ export type Visitor = {
   position: THREE.Vector3;
   /** Which way he looks, in radians around y; 0 is +z. */
   readonly facing: number;
+  /** Which way he wants to look. He comes round to it little by little. */
+  readonly aim: number;
   /** Where something in his free hand sits, in world space. */
   hand: (out: THREE.Vector3) => THREE.Vector3;
   /** Turn on the spot to look at something. `eyes` is its height when it looks back. */

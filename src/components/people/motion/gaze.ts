@@ -16,9 +16,9 @@ const eyeHeight = .068;
  * eyes wander and blink at uneven moments, which is most of what separates a person from a statue.
  */
 export function createGaze(rig: Rig, track: Track, gait: Gait, random: () => number) {
-  const fast = createDecay(); const calm = createDecay(); const slow = createDecay();
+  const fast = createDecay(); const quick = createDecay(); const calm = createDecay(); const slow = createDecay();
   const yaw = createFollower(); const pitch = createFollower();
-  const chestTurn = createFollower(); const presence = createFollower();
+  const chestTurn = createFollower(); const presence = createFollower(); const ahead = createFollower();
   const eyeYaw = createFollower(); const eyePitch = createFollower();
   /** From the head joint to the point looked at, in the person's space, and the same as angles. */
   const target = new Float64Array(3);
@@ -40,7 +40,7 @@ export function createGaze(rig: Rig, track: Track, gait: Gait, random: () => num
     /** 1 lets the eyes roam, 0 keeps them still. */
     restless: 1,
     reset() {
-      for (const item of [yaw, pitch, chestTurn, presence, eyeYaw, eyePitch]) hold(item, 0);
+      for (const item of [yaw, pitch, chestTurn, presence, ahead, eyeYaw, eyePitch]) hold(item, 0);
       wanderYaw = wanderPitch = shoulder = 0;
       speech.reset();
       blink = -1;
@@ -85,7 +85,7 @@ export function createGaze(rig: Rig, track: Track, gait: Gait, random: () => num
       if (still) { hold(chestTurn, chestGoal); hold(yaw, yawGoal); hold(pitch, pitchGoal); }
       const neck = mix(1.2, 2.45, gaze.eerie);
       // Whoever turns looks there first: the head runs ahead of the shoulders, and those ahead of the feet.
-      const lead = clamp(track.turn * .12, -.55, .55) * (1 - here);
+      const lead = follow(ahead, clamp(track.spin * .12, -.55, .55), setDecay(quick, 14, 1, dt)) * (1 - here);
       gaze.chest = follow(chestTurn, chestGoal, slow) + lead * .35;
       gaze.turn = clamp(follow(yaw, yawGoal, calm) + lead * .8, -neck, neck);
       gaze.nod = clamp(follow(pitch, pitchGoal, calm), -.6, .65);

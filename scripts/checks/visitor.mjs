@@ -1,4 +1,4 @@
-// A visitor for check-quests.mjs who plays with real input only: held keys, or a thumb on the arrows of a phone.
+// A visitor for check-quests.mjs who plays with real input only: held keys, or a thumb on the stick of a phone.
 // Nobody tells him the map. He walks toward the goal the world names, and learns where things stand by bumping into them.
 import assert from "node:assert/strict";
 import { caution, Ground, sights } from "./ground.mjs";
@@ -12,13 +12,12 @@ const ways = ["d", "ds", "s", "sa", "a", "aw", "w", "wd"].map((name) => {
   const [x, z] = [0, 1].map((axis) => keys.reduce((sum, key) => sum + compass[key][axis], 0));
   return { keys, x: x / Math.hypot(x, z), z: z / Math.hypot(x, z) };
 });
-const arrows = { d: "Gerak kanan", a: "Gerak kiri", s: "Gerak mundur", w: "Gerak maju" };
+/** The same ways for a thumb: to the right and down on the screen. */
+const leans = { d: [1, 0], a: [-1, 0], s: [0, 1], w: [0, -1] };
 
-/** Counts the pictures and notes down the melody, so that nothing is missed between two looks. Runs in the page, first of all. */
+/** Notes down the melody, so that nothing is missed between two looks. Runs in the page, first of all. */
 function payAttention() {
-  window.framesSeen = 0;
   window.notesHeard = [];
-  (function count() { window.framesSeen++; requestAnimationFrame(count); })();
   let phase;
   let lit = -1;
   new MutationObserver(() => {
@@ -41,12 +40,12 @@ function lookAround() {
   const scene = document.querySelector(".game-viewport");
   const shell = document.querySelector(".game-exhibit");
   const text = (selector) => document.querySelector(selector)?.textContent.trim() ?? "";
-  const { playerX, playerY, playerZ, goal, people, quests, fauna, target = "", talking = "", bobber, map, camera } = scene.dataset;
+  const { playerX, playerY, playerZ, playerTurn, goal, people, quests, fauna, target = "", talking = "", bobber, map, camera } = scene.dataset;
   const panel = document.querySelector(".talk-panel");
   const pad = document.querySelector(".melody-pad");
   const [goalX, goalZ] = (goal || "").split(",").map(Number);
   return {
-    frame: window.framesSeen, x: Number(playerX), y: Number(playerY), z: Number(playerZ), map, camera, target, talking, bobber,
+    frame: window.framesSeen, time: window.timeSeen, x: Number(playerX), y: Number(playerY), z: Number(playerZ), turn: Number(playerTurn), map, camera, target, talking, bobber,
     status: shell.dataset.status, paused: shell.dataset.paused === "true",
     goal: goal ? { x: goalX, z: goalZ } : null,
     people: JSON.parse(people || "{}"), quests: JSON.parse(quests || "{}"), fauna: JSON.parse(fauna || "[]"),
@@ -127,13 +126,21 @@ export class Visitor {
   menu(name) { return this.page.getByRole("navigation").getByRole("link", { name, exact: true }); }
   /** Do whatever E does here, the way this visitor can. */
   use() { return this.finger ? this.page.locator(".game-action-buttons button").last().tap() : this.press("e"); }
+  /** The middle of the stick on a phone, and how far it is from there to the rim. */
+  async stick() {
+    const { x, y, width, height } = await this.page.locator(".game-stick").boundingBox();
+    return { x: x + width / 2, y: y + height / 2, rim: width / 2 };
+  }
+  touch(type, ...touchPoints) { return this.finger.send("Input.dispatchTouchEvent", { type, touchPoints }); }
   async hold(keys) {
     if (keys.join() === this.held.join()) return;
     if (this.finger) {
-      if (this.held.length) await this.finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      if (keys.length) {
-        const { x, y, width, height } = await this.button(arrows[keys[0]]).boundingBox();
-        await this.finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
+      if (!keys.length) await this.touch("touchEnd");
+      else {
+        const { x, y, rim } = await this.stick();
+        if (!this.held.length) await this.touch("touchStart", { x, y });
+        const [right, down] = [0, 1].map((axis) => keys.reduce((sum, key) => sum + leans[key][axis], 0));
+        await this.touch("touchMove", { x: x + right * rim * .7, y: y + down * rim * .7 });
       }
     } else {
       for (const key of this.held) if (!keys.includes(key)) await this.page.keyboard.up(key);
@@ -147,14 +154,14 @@ export class Visitor {
     const began = Date.now();
     let first = Infinity;
     let frame = 0;
-    // One thumb presses one arrow at a time.
-    const choices = this.finger ? ways.filter(({ keys }) => keys.length === 1) : ways;
     let route = null;
     let company = [];
     let planned = 0;
     let before = null;
     let way = null;
-    let turned = 0;
+    /** The way he was last told to go, and the picture in which he has come round to it. Until then nothing can be said about walls. */
+    let faced = null;
+    let round = 0;
     /** Where he was when he last got anywhere, and when. */
     let since = null;
     /** How long the last small step was, in seconds. */
@@ -166,8 +173,8 @@ export class Visitor {
         const seen = await this.look();
         frame = seen.frame;
         first = Math.min(first, frame);
-        // The panel of a talk goes one picture before the world takes note of it.
-        if (seen.talking && !seen.talk && !seen.melody) { await sleep(20); continue; }
+        // A talk ends, and a story begins, one picture before the world takes note of it. A busy machine can take long for that one.
+        if (frame === first) { await sleep(20); continue; }
         if (until?.(seen)) return seen;
         assert.equal(seen.section, "", "The way never leads into a portal by accident");
         if (!seen.target && !seen.talk && !seen.melody) assert.equal(seen.hint, seen.goal ? follow : explore[this.map], "The hint tells how to go on");
@@ -180,7 +187,7 @@ export class Visitor {
         const crowd = everybody.filter((one) => Math.hypot(one.x - goal.x, one.z - goal.z) > .3);
         this.ground.tread(seen.x, seen.z);
         // Standing still means a wall only if the game really moved on meanwhile.
-        if (before && (tapped || now - turned > 90) && seen.frame - before.frame > 2) {
+        if (before && seen.frame > round && seen.frame - before.frame > 2) {
           // Each axis is stopped on its own, so the one that did not move tells where something stands.
           const reach = (tapped || Math.min((now - before.now) / 1000, (seen.frame - before.frame) / 60)) * speed;
           const halted = (moved, wanted) => Math.abs(wanted) > .05 && Math.abs(moved) < Math.abs(wanted) * .15;
@@ -196,9 +203,9 @@ export class Visitor {
         if (!since || Math.hypot(seen.x - since.x, seen.z - since.z) > 2.2) since = { x: seen.x, z: seen.z, now };
         else if (now - since.now > 3000) {
           since.now = now;
-          const aside = choices.filter((each) => each !== way && !this.ground.swallows(seen, each, caution)).sort(() => Math.random() - .5);
+          const aside = ways.filter((each) => each !== way && !this.ground.swallows(seen, each, caution)).sort(() => Math.random() - .5);
           const step = aside.find(({ x, z }) => this.ground.clear(seen, { x: seen.x + x * 1.2, z: seen.z + z * 1.2 }, crowd, now)) ?? aside[0];
-          route = way = before = null;
+          route = way = before = faced = null;
           tapped = 0;
           await this.hold(step?.keys ?? []);
           await sleep(200 + Math.random() * 250);
@@ -213,16 +220,20 @@ export class Visitor {
           if (!route) { way = before = null; await this.hold([]); await sleep(300); continue; }
         }
         const away = (point) => Math.hypot(point.x - seen.x, point.z - seen.z);
-        // With one arrow at a time he zigzags around his line, and the longer the line the further from it.
-        const ahead = route.findLast((point) => away(point) < (this.finger ? 2.4 : 7) && this.ground.clear(seen, point, company, now))
+        const ahead = route.findLast((point) => away(point) < 7 && this.ground.clear(seen, point, company, now))
           ?? route[Math.min(route.length - 1, 2 + route.reduce((nearest, point, index) => away(point) < away(route[nearest]) ? index : nearest, 0))];
         const along = (each) => each.x * (ahead.x - seen.x) + each.z * (ahead.z - seen.z);
-        const safe = choices.filter((each) => !this.ground.swallows(seen, each, .9));
+        const safe = ways.filter((each) => !this.ground.swallows(seen, each, .9));
         const open = safe.filter((each) => along(each) > 0 && this.ground.clear(seen, { x: seen.x + each.x * .7, z: seen.z + each.z * .7 }, [], now));
-        const offered = [open, safe, choices].find(({ length }) => length);
+        const offered = [open, safe, ways].find(({ length }) => length);
         const best = offered.reduce((a, b) => along(b) > along(a) ? b : a);
         // Not every step a new direction: only when it is clearly the better one, or the old one leads nowhere.
-        if (!offered.includes(way) || along(best) > along(way) * 1.08) { way = best; turned = Date.now(); before = null; await this.hold(best.keys); }
+        if (!offered.includes(way) || along(best) > along(way) * 1.08) {
+          if (best !== faced) round = seen.frame + 8 + 4 * (faced ? Math.acos(Math.max(-1, Math.min(1, best.x * faced.x + best.z * faced.z))) : Math.PI);
+          way = faced = best;
+          before = null;
+          await this.hold(best.keys);
+        }
         if (!before || seen.frame - before.frame > 2) before = { x: seen.x, z: seen.z, frame: seen.frame, now };
         // Toward a portal only in short steps: a busy computer may take a moment before he can look again.
         if (this.ground.swallows(seen, way, caution)) { await sleep(70); await this.hold([]); tapped = .07; }
